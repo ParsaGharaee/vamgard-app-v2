@@ -13,6 +13,7 @@ import { Bank, Ic, Section } from "../ui";
 import { fa } from "@/src/lib/format";
 import { BANKS } from "@/src/lib/constants/banks";
 import { CreditGauge } from "../credit/CreditGauge";
+import { MarketTicker } from "../market/MarketTicker";
 
 const HEADER_COLLAPSE = 88;
 
@@ -160,6 +161,8 @@ const financialLevel = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 90
           ref={flatCapRef}
           className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-bg opacity-0 will-change-[opacity]"
         />
+      <MarketTicker />
+        
 
         {/* Quick Actions */}
         <div className="relative z-10 grid grid-cols-4 gap-3 px-4">
