@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
@@ -8,12 +7,10 @@ import Link from "next/link";
 import { serviceFilters, serviceTopics } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
 import { TitleBar } from "../layout/TitleBar";
-import { MarqueeText } from "../ui";
 
 // مسیر آیکون دسته‌بندی‌ها
 function getTopicIcon(topicId: string): string {
   const fileName = topicId === "همه" ? "all" : topicId;
-
   return `/icons-new/topics/${fileName}.png`;
 }
 
@@ -24,9 +21,7 @@ const SERVICE_ICON_ALIASES: Record<string, string> = {
 
 // مسیر آیکون تک‌تک سرویس‌ها
 function getServiceIcon(serviceId: string): string {
-  const fileName =
-    SERVICE_ICON_ALIASES[serviceId] ?? serviceId;
-
+  const fileName = SERVICE_ICON_ALIASES[serviceId] ?? serviceId;
   return `/icons-new/services/${fileName}.png`;
 }
 
@@ -35,56 +30,21 @@ function getOneWordLabel(label: string): string {
   const clean = label.trim();
 
   if (clean === "همه") return "همه";
-
-  if (
-    clean.includes("بانک") ||
-    clean.includes("کارت") ||
-    clean.includes("شبا")
-  ) return "بانکی";
-
-  if (
-    clean.includes("چک") ||
-    clean.includes("صیاد")
-  ) return "چک";
-
-  if (
-    clean.includes("خودرو") ||
-    clean.includes("پلاک") ||
-    clean.includes("خلافی")
-  ) return "خودرو";
-
-  if (
-    clean.includes("هویت") ||
-    clean.includes("احراز") ||
-    clean.includes("ملی")
-  ) return "هویتی";
-
-  if (
-    clean.includes("اعتبار") ||
-    clean.includes("تسهیلات") ||
-    clean.includes("وام")
-  ) return "اعتبار";
-
-  if (
-    clean.includes("قبض") ||
-    clean.includes("قبوض")
-  ) return "قبوض";
-
-  if (
-    clean.includes("پست") ||
-    clean.includes("آدرس")
-  ) return "پستی";
-
-  if (
-    clean.includes("شرکت") ||
-    clean.includes("حقوقی")
-  ) return "حقوقی";
+  if (clean.includes("بانک") || clean.includes("کارت") || clean.includes("شبا"))
+    return "بانکی";
+  if (clean.includes("چک") || clean.includes("صیاد")) return "چک";
+  if (clean.includes("خودرو") || clean.includes("پلاک") || clean.includes("خلافی"))
+    return "خودرو";
+  if (clean.includes("هویت") || clean.includes("احراز") || clean.includes("ملی"))
+    return "هویتی";
+  if (clean.includes("اعتبار") || clean.includes("تسهیلات") || clean.includes("وام"))
+    return "اعتبار";
+  if (clean.includes("قبض") || clean.includes("قبوض")) return "قبوض";
+  if (clean.includes("پست") || clean.includes("آدرس")) return "پستی";
+  if (clean.includes("شرکت") || clean.includes("حقوقی")) return "حقوقی";
 
   const stripped = clean
-    .replace(
-      /^(سرویس‌های|سرویس های|سرویس|خدمات|استعلامات|استعلام|امور)\s+/g,
-      ""
-    )
+    .replace(/^(سرویس‌های|سرویس های|سرویس|خدمات|استعلامات|استعلام|امور)\s+/g, "")
     .trim();
 
   return stripped.split(/\s+/)[0] || clean;
@@ -121,29 +81,20 @@ export function ServicesScreen({ go }: ScreenProps) {
       });
     };
 
-    scroller.addEventListener("scroll", onScroll, {
-      passive: true,
-    });
+    scroller.addEventListener("scroll", onScroll, { passive: true });
 
     return () => {
       cancelAnimationFrame(rafId);
-
       scroller.removeEventListener("scroll", onScroll);
     };
   }, []);
 
-  // فیلتر دسته‌بندی‌ها
   const filteredTopics = serviceTopics.filter(
-    (topic) =>
-      activeFilter === "همه" ||
-      topic.id === activeFilter
+    (topic) => activeFilter === "همه" || topic.id === activeFilter
   );
 
   return (
-    <div
-      ref={rootRef}
-      className="animate-in fade-in duration-300 pb-10"
-    >
+    <div ref={rootRef} className="animate-in fade-in duration-300 pb-10">
       <TitleBar title="خدمات" go={go} />
 
       {/* نوار دسته‌بندی‌ها */}
@@ -154,7 +105,6 @@ export function ServicesScreen({ go }: ScreenProps) {
       >
         <div className="border-b border-line/10 bg-bg/95 py-2 backdrop-blur-md">
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto px-4">
-
             {serviceFilters.map((f) => {
               const active = activeFilter === f.id;
               const shortLabel = getOneWordLabel(f.label);
@@ -164,43 +114,18 @@ export function ServicesScreen({ go }: ScreenProps) {
                   key={f.id}
                   onClick={() => setActiveFilter(f.id)}
                   className={`
-                    shrink-0
-                    flex
-                    w-[72px]
-                    h-[72px]
-                    flex-col
-                    items-center
-                    justify-center
-                    rounded-2xl
-                    transition-[height,border-radius]
-                    duration-200
-                    ease-out
-                    group-data-[compact=true]:h-9
-                    group-data-[compact=true]:rounded-xl
-                    ${
-                      active
-                        ? "bg-brand text-white"
-                        : "surface text-ink"
-                    }
+                    shrink-0 flex w-[72px] h-[72px] flex-col items-center justify-center rounded-2xl
+                    transition-[height,border-radius] duration-200 ease-out
+                    group-data-[compact=true]:h-9 group-data-[compact=true]:rounded-xl
+                    ${active ? "bg-brand text-white" : "surface text-ink"}
                   `}
                 >
-                  {/* آیکون دسته‌بندی */}
                   <div
                     className="
-                      mb-1
-                      grid
-                      h-7
-                      w-7
-                      shrink-0
-                      place-items-center
-                      overflow-hidden
-                      transition-[height,margin,opacity,transform]
-                      duration-200
-                      ease-out
-                      group-data-[compact=true]:mb-0
-                      group-data-[compact=true]:h-0
-                      group-data-[compact=true]:scale-75
-                      group-data-[compact=true]:opacity-0
+                      mb-1 grid h-7 w-7 shrink-0 place-items-center overflow-hidden
+                      transition-[height,margin,opacity,transform] duration-200 ease-out
+                      group-data-[compact=true]:mb-0 group-data-[compact=true]:h-0
+                      group-data-[compact=true]:scale-75 group-data-[compact=true]:opacity-0
                     "
                   >
                     <Image
@@ -213,14 +138,12 @@ export function ServicesScreen({ go }: ScreenProps) {
                     />
                   </div>
 
-                  {/* عنوان دسته‌بندی */}
                   <span className="w-full truncate px-1 text-center text-[11px] font-bold leading-4">
                     {shortLabel}
                   </span>
                 </button>
               );
             })}
-
           </div>
         </div>
       </div>
@@ -230,28 +153,18 @@ export function ServicesScreen({ go }: ScreenProps) {
 
       {/* لیست دسته‌بندی‌ها و سرویس‌ها */}
       <div className="mt-1">
-
         {filteredTopics.map((topic, i) => (
-          <section
-            key={topic.id}
-            className="mx-4 mt-5 scroll-mt-20"
-          >
-            {/* عنوان دسته‌بندی */}
+          <section key={topic.id} className="mx-4 mt-5 scroll-mt-20">
             <h2 className="mb-4 flex items-center gap-2.5 text-[14px] font-extrabold">
-
               <span className="h-4 w-1 shrink-0 rounded-full bg-brand" />
-
               <span>{topic.title}</span>
-
               <span className="mr-auto text-[10px] font-semibold text-silver">
                 {topic.services.length} سرویس
               </span>
-
             </h2>
 
-            {/* کارت‌های سرویس */}
-            <div className="grid grid-cols-4 gap-3.5">
-
+            {/* کارت‌های سرویس با ارتفاع یکدست و تراز ثابت آیکون */}
+            <div className="grid grid-cols-4 gap-2.5">
               {topic.services.map((srv) => (
                 <Link
                   key={srv.id}
@@ -261,21 +174,23 @@ export function ServicesScreen({ go }: ScreenProps) {
                     group
                     relative
                     flex
-                    aspect-square
+                    h-[94px]
                     min-w-0
                     flex-col
                     items-center
-                    justify-center
+                    justify-start
                     gap-1.5
-                    rounded-[10px]
+                    rounded-2xl
                     px-1.5
+                    pt-2.5
+                    pb-2
                     transition-all
                     duration-200
                     hover:border-brand/30
                     active:scale-[0.96]
                   "
                 >
-                  {/* آیکون اختصاصی سرویس */}
+                  {/* آیکون اختصاصی سرویس (همیشه هم‌تراز در کل ردیف) */}
                   <div
                     className="
                       relative
@@ -299,36 +214,21 @@ export function ServicesScreen({ go }: ScreenProps) {
                     />
                   </div>
 
-                  {/* عنوان سرویس */}
-                  <div
-                    className="
-                      flex
-                      w-full
-                      min-w-0
-                      justify-center
-                      overflow-hidden
-                      [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]
-                      [-webkit-mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]
-                    "
-                  >
-                    <MarqueeText className="text-center text-[10px] font-bold leading-5">
+                  {/* باکس متن با ارتفاع ثابت ۲ خطی و شکست متعادل */}
+                  <div className="flex h-[28px] w-full items-center justify-center">
+                    <span className="line-clamp-2 text-center text-[10px] font-bold leading-[14px] [text-wrap:balance]">
                       {srv.t}
-                    </MarqueeText>
+                    </span>
                   </div>
-
                 </Link>
               ))}
-
             </div>
 
-            {/* جداکننده دسته‌بندی‌ها */}
             {i !== filteredTopics.length - 1 && (
               <div className="mt-7 h-px w-full bg-line/10" />
             )}
-
           </section>
         ))}
-
       </div>
     </div>
   );

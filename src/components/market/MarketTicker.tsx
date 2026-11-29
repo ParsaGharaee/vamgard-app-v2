@@ -24,7 +24,7 @@ export function MarketTicker() {
   const router = useRouter();
 
   return (
-    <div className="mb-3 grid grid-cols-2 gap-2 px-4">
+    <div className="mt-3 mb-4 grid grid-cols-2 gap-2 px-4">
       {marketCards.map((card) => {
         const item = MOCK_MARKET_ITEMS.find((price) => price.id === card.id);
         if (!item) return null;
@@ -77,17 +77,17 @@ export function MarketTicker() {
         className="surface flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-brand/20 bg-brand/5 px-3 py-2.5 text-right transition-transform active:scale-[0.98]"
       >
         <div className="flex min-w-0 items-center gap-2">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand/15 text-slate-200">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand/15">
             <ChartNoAxesCombined size={17} />
           </span>
           <div className="min-w-0">
-            <div className="truncate text-[11px] font-extrabold text-slate-200">
+            <div className="truncate text-[11px] font-extrabold">
               مشاهده همه
             </div>
             <div className="truncate text-[9px] text-silver">ارز، طلا و سکه</div>
           </div>
         </div>
-        <ArrowLeft size={14} className="shrink-0 text-slate-200" />
+        <ArrowLeft size={14} className="shrink-0" />
       </button>
     </div>
   );
