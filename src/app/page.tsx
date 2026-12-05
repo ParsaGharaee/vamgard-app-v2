@@ -19,12 +19,16 @@ function AppShell() {
   const [chat] = useState(false);
 
   const paramTab = searchParams.get("tab") as Tab | null;
-  const tab: Tab = paramTab && VALID_TABS.includes(paramTab) ? paramTab : "home";
+  const tab: Tab =
+    paramTab && VALID_TABS.includes(paramTab) ? paramTab : "home";
 
   const handleTabChange = (nextTab: Tab) => {
     if (nextTab !== tab) {
       try {
-        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        if (
+          typeof navigator !== "undefined" &&
+          typeof navigator.vibrate === "function"
+        ) {
           navigator.vibrate(18);
         }
       } catch {}

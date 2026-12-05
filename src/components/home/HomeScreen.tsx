@@ -1,11 +1,14 @@
-
 "use client";
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ArrowLeft, ChevronLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { loadSession, useSessionListener, type AppUser } from "@/src/lib/session";
+import {
+  loadSession,
+  useSessionListener,
+  type AppUser,
+} from "@/src/lib/session";
 import { BannerDeck } from "./BannerDeck";
 import { quickActions, suggestedLoans } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
@@ -14,6 +17,7 @@ import { fa } from "@/src/lib/format";
 import { BANKS } from "@/src/lib/constants/banks";
 import { CreditGauge } from "../credit/CreditGauge";
 import { MarketTicker } from "../market/MarketTicker";
+import { VipBanner } from "./VipBanner";
 
 const HEADER_COLLAPSE = 88;
 
@@ -27,16 +31,20 @@ export function HomeScreen({ go }: ScreenProps) {
   const blueContentRef = useRef<HTMLDivElement | null>(null);
   const flatCapRef = useRef<HTMLDivElement | null>(null);
   const router = useRouter();
-const [user, setUser] = useState<AppUser>({ loggedIn: false });
+  const [user, setUser] = useState<AppUser>({ loggedIn: false });
 
-useEffect(() => {
-  const sync = () => setUser(loadSession());
-  sync();
-  return useSessionListener(sync);
-}, []);
+  useEffect(() => {
+    const sync = () => setUser(loadSession());
+    sync();
+    return useSessionListener(sync);
+  }, []);
 
-const hasCreditScore = Boolean(user.loggedIn && typeof user.creditScore === "number");
-const financialLevel = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 900) * 100) : null;
+  const hasCreditScore = Boolean(
+    user.loggedIn && typeof user.creditScore === "number",
+  );
+  const financialLevel = hasCreditScore
+    ? Math.round(((user.creditScore ?? 0) / 900) * 100)
+    : null;
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -59,10 +67,7 @@ const financialLevel = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 90
 
         blueContent.style.opacity = String(1 - p * 0.9);
 
-        const capOpacity = Math.min(
-          1,
-          Math.max(0, (y - 44) / 40)
-        );
+        const capOpacity = Math.min(1, Math.max(0, (y - 44) / 40));
 
         flatCap.style.opacity = String(capOpacity);
       });
@@ -123,57 +128,64 @@ const financialLevel = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 90
 
   return (
     <div ref={wrapRef} className="relative">
-
       {/* بخش آبی بالایی */}
       <div className="sticky top-0 z-0 bg-brand px-4 pt-4 pb-11 text-white">
-  <div
-    ref={blueContentRef}
-    className="flex items-center justify-between gap-3 will-change-[opacity]"
-  >
-    <div>
-      <div className="text-xs font-medium text-white/80">سطح مالی من</div>
-      {financialLevel !== null ? (
-        <div className="mt-1 flex items-baseline gap-1.5">
-          <span className="text-2xl font-black">{fa(financialLevel)}</span>
-          <span className="text-xs text-white/80">از {fa(100)}</span>
-        </div>
-      ) : (
-        <div className="mt-1 text-xs font-bold text-white/95">
-          با اعتبارسنجی بانکی فعال می‌شود
-        </div>
-      )}
-    </div>
+        <div
+          ref={blueContentRef}
+          className="flex items-center justify-between gap-3 will-change-[opacity]"
+        >
+          <div>
+            <div className="text-xs font-medium text-white/80">سطح مالی من</div>
+            {financialLevel !== null ? (
+              <div className="mt-1 flex items-baseline gap-1.5">
+                <span className="text-2xl font-black">
+                  {fa(financialLevel)}
+                </span>
+                <span className="text-xs text-white/80">از {fa(100)}</span>
+              </div>
+            ) : (
+              <div className="mt-1 text-xs font-bold text-white/95">
+                با اعتبارسنجی بانکی فعال می‌شود
+              </div>
+            )}
+          </div>
 
-    <button
-    onClick={() => router.push(financialLevel !== null ? "/profile/credit" : "/services/credit-assessment")}
-      className="flex shrink-0 items-center gap-1.5 rounded-full bg-black/20 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-sm transition active:scale-95"
-    >
-      <span>{financialLevel !== null ? "جزئیات امتیاز" : "اعتبارسنجی کن"}</span>
-      <ChevronLeft size={16} />
-    </button>
-  </div>
-</div>
+          <button
+            onClick={() =>
+              router.push(
+                financialLevel !== null
+                  ? "/profile/credit"
+                  : "/services/credit-assessment",
+              )
+            }
+            className="flex shrink-0 items-center gap-1.5 rounded-full bg-black/20 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-sm transition active:scale-95"
+          >
+            <span>
+              {financialLevel !== null ? "جزئیات امتیاز" : "اعتبارسنجی کن"}
+            </span>
+            <ChevronLeft size={16} />
+          </button>
+        </div>
+      </div>
       {/* بدنه اصلی */}
       <div className="relative z-10 -mt-6 rounded-t-[28px] bg-bg pt-5">
-
         {/* لایه صاف‌کننده گوشه‌ها */}
         <div
           ref={flatCapRef}
           className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-bg opacity-0 will-change-[opacity]"
         />
-      <MarketTicker />
-        
-
+        <MarketTicker />
+        <VipBanner />
         {/* Quick Actions */}
         <div className="relative z-10 grid grid-cols-4 gap-3 px-4">
-
           {quickActions.map(({ t, ic, badge, to }) => (
             <button
               key={t}
-              onClick={() => (String(to).startsWith("/") ? router.push(String(to)) : go(to))}
+              onClick={() =>
+                String(to).startsWith("/") ? router.push(String(to)) : go(to)
+              }
               className="surface relative flex aspect-square min-w-0 flex-col items-center justify-center gap-2 rounded-[10px] px-1.5 transition-all duration-200 active:scale-[0.96]"
             >
-
               {/* نشان اعلان */}
               {badge != null && (
                 <span className="absolute -right-1 -top-1 z-10 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
@@ -197,7 +209,6 @@ const financialLevel = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 90
               <span className="w-full text-center text-[10.5px] font-bold leading-4">
                 {t}
               </span>
-
             </button>
           ))}
 
@@ -209,11 +220,8 @@ const financialLevel = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 90
             <div className="grid grid-cols-2 gap-1.5">
               {["bg-brand", "bg-accent", "bg-accent", "bg-brand"].map(
                 (c, k) => (
-                  <span
-                    key={k}
-                    className={`h-3.5 w-3.5 rounded-[4px] ${c}`}
-                  />
-                )
+                  <span key={k} className={`h-3.5 w-3.5 rounded-[4px] ${c}`} />
+                ),
               )}
             </div>
 
@@ -221,19 +229,15 @@ const financialLevel = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 90
               همه خدمات
             </span>
           </button>
-
         </div>
-
         {/* بنرها */}
         <BannerDeck go={go} />
-
         {/* وام‌های پیشنهادی */}
         <Section
           title="وام‌های پیشنهادی"
           link="مشاهده همه"
           onLink={() => go("loans")}
         />
-
         <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 pb-5">
           {suggestedLoans.map((l) => (
             <div
@@ -274,17 +278,10 @@ const financialLevel = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 90
             </div>
           ))}
         </div>
-
         {/* اعتبارسنجی */}
-        <Section
-          title="اعتبارسنجی"
-          icon={<Ic n="shieldCheck" size={22} />}
-        />
-
+        <Section title="اعتبارسنجی" icon={<Ic n="shieldCheck" size={22} />} />
         <CreditGauge />
-
         <div className="h-4" />
-
       </div>
     </div>
   );
