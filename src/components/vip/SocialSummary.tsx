@@ -131,7 +131,7 @@ export function SocialSummary({ accounts }: { accounts: SocialList }) {
                   <Icon
                     size={17}
                     aria-hidden
-                    className="left-1 absolute top-1/2 -translate-y-1/2 "
+                    className=" absolute top-1/2 -translate-y-1/2 "
                   />
                 </span>
                 <span className="min-w-0 flex-1">
