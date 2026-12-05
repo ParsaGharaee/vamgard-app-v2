@@ -1,32 +1,52 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Share2 } from "lucide-react";
 import {
-  AtSign,
-  Briefcase,
-  ChevronDown,
-  Globe,
-  Play,
-  Send,
-  Share2,
-} from "lucide-react";
+  FaGlobe,
+  FaInstagram,
+  FaLinkedinIn,
+  FaTelegram,
+  FaYoutube,
+} from "react-icons/fa6";
 
 const networks = [
   {
     id: "instagram",
     title: "اینستاگرام",
-    icon: AtSign,
+    icon: FaInstagram,
+    color:
+      "bg-gradient-to-tr from-[#FEDA75] via-[#D62976] to-[#4F5BD5] text-white",
     base: "https://instagram.com/",
   },
-  { id: "telegram", title: "تلگرام", icon: Send, base: "https://t.me/" },
-  { id: "youtube", title: "یوتیوب", icon: Play, base: "https://youtube.com/@" },
+  {
+    id: "telegram",
+    title: "تلگرام",
+    icon: FaTelegram,
+    color: "bg-[#229ED9] text-white",
+    base: "https://t.me/",
+  },
+  {
+    id: "youtube",
+    title: "یوتیوب",
+    icon: FaYoutube,
+    color: "bg-[#FF0000] text-white",
+    base: "https://youtube.com/@",
+  },
   {
     id: "linkedin",
     title: "لینکدین",
-    icon: Briefcase,
+    icon: FaLinkedinIn,
+    color: "bg-[#0A66C2] text-white",
     base: "https://linkedin.com/in/",
   },
-  { id: "website", title: "وب‌سایت", icon: Globe, base: "https://" },
+  {
+    id: "website",
+    title: "وب‌سایت",
+    icon: FaGlobe,
+    color: "bg-brand/10 text-accent",
+    base: "https://",
+  },
 ] as const;
 
 type NetworkId = (typeof networks)[number]["id"];
@@ -86,7 +106,7 @@ export function SocialSummary({ accounts }: { accounts: SocialList }) {
 
       {/* دو کارت در هر ردیف */}
       <div ref={gridRef} className="mt-4 grid grid-cols-2 gap-2.5">
-        {networks.map(({ id, title, icon: Icon, base }) => {
+        {networks.map(({ id, title, icon: Icon, color, base }) => {
           const list = accounts[id] ?? [];
           const isOpen = open === id;
 
@@ -105,8 +125,14 @@ export function SocialSummary({ accounts }: { accounts: SocialList }) {
                   isOpen ? "border-brand bg-brand/10" : "border-silver/20"
                 }`}
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand/10 text-accent">
-                  <Icon size={16} />
+                <span
+                  className={`ralative h-7 w-7 shrink-0 place-items-center rounded-xl ${color}`}
+                >
+                  <Icon
+                    size={17}
+                    aria-hidden
+                    className="left-1 absolute top-1/2 -translate-y-1/2 "
+                  />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[11.5px] font-extrabold">
