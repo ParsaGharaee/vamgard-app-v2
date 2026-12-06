@@ -1,18 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
+  Clock,
   Inbox,
   Lock,
   Phone,
   ShieldCheck,
+  Smartphone,
   Wallet,
 } from "lucide-react";
+import { LoginSheet } from "@/src/components/auth/LoginSheet"; // TODO: مسیر واقعی LoginSheet
+import { loadSession } from "@/src/lib/session";
 import { InquiryId, InquiryItem, inquiryItems } from "./inquiryData";
 import { money } from "./utils";
+import { faDigits, formatDateTime } from "./vehicleDetail";
+import { HISTORY_HOURS, type Report } from "./resultStore";
+import { isVerified, saveVerifyItems } from "../verify/verifyApi";
 
 const defaultIds = inquiryItems
   .filter((i) => i.required || i.defaultSelected)
@@ -23,12 +32,22 @@ let lastSelected = defaultIds;
 
 type Props = {
   balance?: number; // موجودی کیف پول (تومان)
-  onContinue?: (items: InquiryId[]) => void; // رفتن به مرحله‌ی بعد
+  onContinue?: (items: InquiryId[]) => void; // رفتن به مرحله‌ی بعد (بعد از احراز هویت)
   onTopUp?: () => void; // رفتن به صفحه‌ی افزایش موجودی
+  history?: Report[]; // تاریخچه‌ی استعلامات
+  onOpenReport?: (report: Report) => void; // باز کردن گزارش یک استعلام
 };
 
-export function InquiryScreen({ balance = 0, onContinue, onTopUp }: Props) {
+export function InquiryScreen({
+  balance = 0,
+  onContinue,
+  onTopUp,
+  history = [],
+  onOpenReport,
+}: Props) {
+  const router = useRouter();
   const [selected, setSelected] = useState<InquiryId[]>(lastSelected);
+  const [loginOpen, setLoginOpen] = useState(false);
 
   // مودال شماره تماس: آیتم‌هایی که نیاز به شماره دارند + اکشنی که بعد از تأیید اجرا می‌شود
   const [pendingPhone, setPendingPhone] = useState<{
@@ -81,6 +100,25 @@ export function InquiryScreen({ balance = 0, onContinue, onTopUp }: Props) {
       return;
     }
     setSelected(next);
+  };
+
+  // ادامه: لاگین نیست → شیت ورود؛ احراز نشده → /verify؛ احراز شده → مرحله‌ی بعدی استعلام
+  const handleContinue = () => {
+    lastSelected = selected;
+
+    if (!loadSession().loggedIn) {
+      setLoginOpen(true); // بعد از ورود، شیت بسته می‌شود و کاربر همین‌جا می‌ماند
+      return;
+    }
+
+    saveVerifyItems(selected);
+
+    if (!isVerified()) {
+      router.push("/verify");
+      return;
+    }
+
+    onContinue?.(selected); // همان رفتار اصلی: رفتن به مرحله‌ی بعد در همین صفحه
   };
 
   return (
@@ -153,14 +191,7 @@ export function InquiryScreen({ balance = 0, onContinue, onTopUp }: Props) {
       </div>
 
       {/* تاریخچه */}
-      <div className="surface mt-4 flex flex-col items-center rounded-3xl p-5 text-center">
-        <h2 className="text-sm font-extrabold">تاریخچه استعلامات</h2>
-        <span className="mt-0.5 text-[10px] text-silver">
-          {money(48)} ساعت اخیر
-        </span>
-        <Inbox size={32} className="mt-4 text-silver/60" />
-        <p className="mt-2 text-xs text-silver">هنوز استعلامی انجام نشده است</p>
-      </div>
+      <HistoryList history={history} onOpen={onOpenReport} />
 
       {/* نوار پرداخت چسبیده به پایین */}
       <div className="sticky bottom-0 z-20 -mx-4 mt-4 bg-bg px-4 pb-4 pt-2">
@@ -180,10 +211,7 @@ export function InquiryScreen({ balance = 0, onContinue, onTopUp }: Props) {
           <button
             type="button"
             disabled={chosen.length === 0}
-            onClick={() => {
-              lastSelected = selected;
-              onContinue?.(selected);
-            }}
+            onClick={handleContinue}
             className="mt-3 flex w-full items-center justify-center gap-1 rounded-2xl bg-brand py-3 text-sm font-black text-white transition active:scale-[0.98] disabled:opacity-40"
           >
             ادامه
@@ -202,6 +230,120 @@ export function InquiryScreen({ balance = 0, onContinue, onTopUp }: Props) {
             setPendingPhone(null);
           }}
         />
+      )}
+
+      {/* شیت ورود / ثبت‌نام */}
+      <LoginSheet open={loginOpen} onClose={() => setLoginOpen(false)} />
+    </div>
+  );
+}
+
+// حداقل چیزی که از هر گزارش در تاریخچه لازم است؛ Report پروژه با این سازگار است
+type HistoryReport = {
+  id: string;
+  createdAt: string | number | Date;
+  nationalCode: string;
+  phone?: string;
+  items: InquiryId[];
+};
+
+const MAX_CHIPS = 3;
+
+// بخش تاریخچه‌ی استعلامات؛ هر کارت با کلیک وارد گزارش می‌شود
+function HistoryList<T extends HistoryReport>({
+  history = [],
+  onOpen,
+}: {
+  history?: T[];
+  onOpen?: (report: T) => void;
+}) {
+  return (
+    <div className="surface mt-4 rounded-3xl p-4">
+      <div className="text-center">
+        <h2 className="text-sm font-extrabold">تاریخچه استعلامات</h2>
+        <span className="mt-0.5 block text-[10px] text-silver">
+          {faDigits(HISTORY_HOURS)} ساعت اخیر
+        </span>
+      </div>
+
+      {history.length === 0 ? (
+        <div className="mt-4 flex flex-col items-center p-2 text-center">
+          <Inbox size={32} className="text-silver/60" />
+          <p className="mt-2 text-xs text-silver">
+            هنوز استعلامی انجام نشده است
+          </p>
+        </div>
+      ) : (
+        <ul className="mt-4 space-y-2.5">
+          {history.map((entry) => {
+            const { date, time } = formatDateTime(entry.createdAt);
+            const titles = entry.items
+              .map((id) => inquiryItems.find((i) => i.id === id)?.title)
+              .filter((t): t is string => !!t);
+            const extra = titles.length - MAX_CHIPS;
+
+            return (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpen?.(entry)}
+                  className="flex w-full items-center gap-3 rounded-2xl bg-brand/10 p-3 text-right transition active:scale-[0.98]"
+                >
+                  <div className="min-w-0 flex-1">
+                    {/* تاریخ و ساعت */}
+                    <div className="flex items-center gap-3 text-[10.5px] text-silver">
+                      <span className="flex items-center gap-1">
+                        <CalendarDays size={13} />
+                        {date}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Clock size={13} />
+                        {time}
+                      </span>
+                    </div>
+
+                    {/* کد ملی و شماره */}
+                    <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                      <span className="flex items-center gap-1.5">
+                        <span className="text-[10px] text-silver">کد ملی</span>
+                        <span dir="ltr" className="text-[13px] font-black">
+                          {faDigits(entry.nationalCode)}
+                        </span>
+                      </span>
+                      {entry.phone && (
+                        <span className="flex items-center gap-1.5">
+                          <Smartphone size={13} className="text-accent" />
+                          <span dir="ltr" className="text-[13px] font-black">
+                            {faDigits(entry.phone)}
+                          </span>
+                        </span>
+                      )}
+                    </div>
+
+                    {/* استعلام‌های انجام‌شده */}
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {titles.slice(0, MAX_CHIPS).map((t) => (
+                        <span
+                          key={t}
+                          className="rounded-full bg-brand/15 px-2 py-0.5 text-[10px] font-bold text-accent"
+                        >
+                          {t}
+                        </span>
+                      ))}
+                      {extra > 0 && (
+                        <span className="rounded-full bg-silver/15 px-2 py-0.5 text-[10px] font-bold text-silver">
+                          {faDigits(extra)}+
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <ChevronLeft size={18} className="shrink-0 text-silver" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
@@ -420,7 +562,7 @@ function PhoneRequiredModal({
         </p>
 
         {/* خلاصه‌ی آیتم‌ها */}
-        <ul className="relative mt-5 max-h-52 space-y-2 overflow-y-auto text-right">
+        <ul className="scrollbar-hide relative mt-5 max-h-52 space-y-2 overflow-y-auto text-right">
           {items.map((item) => {
             const Icon = item.icon;
             return (
