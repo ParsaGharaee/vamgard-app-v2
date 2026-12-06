@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import { serviceFilters, serviceTopics } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
@@ -30,32 +31,104 @@ function getOneWordLabel(label: string): string {
   const clean = label.trim();
 
   if (clean === "همه") return "همه";
+
   if (clean.includes("بانک") || clean.includes("کارت") || clean.includes("شبا"))
     return "بانکی";
+
   if (clean.includes("چک") || clean.includes("صیاد")) return "چک";
-  if (clean.includes("خودرو") || clean.includes("پلاک") || clean.includes("خلافی"))
+
+  if (
+    clean.includes("خودرو") ||
+    clean.includes("پلاک") ||
+    clean.includes("خلافی")
+  )
     return "خودرو";
-  if (clean.includes("هویت") || clean.includes("احراز") || clean.includes("ملی"))
+
+  if (
+    clean.includes("هویت") ||
+    clean.includes("احراز") ||
+    clean.includes("ملی")
+  )
     return "هویتی";
-  if (clean.includes("اعتبار") || clean.includes("تسهیلات") || clean.includes("وام"))
+
+  if (
+    clean.includes("اعتبار") ||
+    clean.includes("تسهیلات") ||
+    clean.includes("وام")
+  )
     return "اعتبار";
+
   if (clean.includes("قبض") || clean.includes("قبوض")) return "قبوض";
+
   if (clean.includes("پست") || clean.includes("آدرس")) return "پستی";
+
   if (clean.includes("شرکت") || clean.includes("حقوقی")) return "حقوقی";
 
   const stripped = clean
-    .replace(/^(سرویس‌های|سرویس های|سرویس|خدمات|استعلامات|استعلام|امور)\s+/g, "")
+    .replace(
+      /^(سرویس‌های|سرویس های|سرویس|خدمات|استعلامات|استعلام|امور)\s+/g,
+      "",
+    )
     .trim();
 
   return stripped.split(/\s+/)[0] || clean;
 }
 
 export function ServicesScreen({ go }: ScreenProps) {
+  const searchParams = useSearchParams();
+
   const [activeFilter, setActiveFilter] = useState<string>("همه");
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
 
+  // دریافت دسته و سرویس انتخاب‌شده از URL
+  useEffect(() => {
+    const topic = searchParams.get("topic");
+
+    if (topic && serviceTopics.some((item) => item.id === topic)) {
+      setActiveFilter(topic);
+    } else {
+      setActiveFilter("همه");
+    }
+  }, [searchParams]);
+
+  // اسکرول به سرویس انتخاب‌شده
+  useEffect(() => {
+    const serviceId = searchParams.get("service");
+
+    if (!serviceId) return;
+
+    const topic = searchParams.get("topic");
+
+    if (!topic) return;
+
+    const serviceExists = serviceTopics.some(
+      (item) =>
+        item.id === topic &&
+        item.services.some((service) => service.id === serviceId),
+    );
+
+    if (!serviceExists) return;
+
+    let rafId = 0;
+
+    // فرصت برای رندر دسته‌بندی انتخاب‌شده
+    rafId = requestAnimationFrame(() => {
+      const element = document.getElementById(`service-${serviceId}`);
+
+      if (element) {
+        element.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+      }
+    });
+
+    return () => cancelAnimationFrame(rafId);
+  }, [searchParams, activeFilter]);
+
+  // مدیریت جمع شدن نوار دسته‌بندی هنگام اسکرول
   useEffect(() => {
     const scroller = rootRef.current?.closest("main");
     const bar = filterBarRef.current;
@@ -81,7 +154,9 @@ export function ServicesScreen({ go }: ScreenProps) {
       });
     };
 
-    scroller.addEventListener("scroll", onScroll, { passive: true });
+    scroller.addEventListener("scroll", onScroll, {
+      passive: true,
+    });
 
     return () => {
       cancelAnimationFrame(rafId);
@@ -90,7 +165,7 @@ export function ServicesScreen({ go }: ScreenProps) {
   }, []);
 
   const filteredTopics = serviceTopics.filter(
-    (topic) => activeFilter === "همه" || topic.id === activeFilter
+    (topic) => activeFilter === "همه" || topic.id === activeFilter,
   );
 
   return (
@@ -112,20 +187,44 @@ export function ServicesScreen({ go }: ScreenProps) {
               return (
                 <button
                   key={f.id}
-                  onClick={() => setActiveFilter(f.id)}
+                  onClick={() => {
+                    setActiveFilter(f.id);
+
+                    const url = new URL(window.location.href);
+
+                    if (f.id === "همه") {
+                      url.searchParams.delete("topic");
+                    } else {
+                      url.searchParams.set("topic", f.id);
+                    }
+
+                    url.searchParams.delete("service");
+
+                    window.history.replaceState(
+                      null,
+                      "",
+                      `${url.pathname}${url.search}`,
+                    );
+                  }}
                   className={`
-                    shrink-0 flex w-[72px] h-[72px] flex-col items-center justify-center rounded-2xl
+                    shrink-0 flex w-[72px] h-[72px]
+                    flex-col items-center justify-center rounded-2xl
                     transition-[height,border-radius] duration-200 ease-out
-                    group-data-[compact=true]:h-9 group-data-[compact=true]:rounded-xl
+                    group-data-[compact=true]:h-9
+                    group-data-[compact=true]:rounded-xl
                     ${active ? "bg-brand text-white" : "surface text-ink"}
                   `}
                 >
                   <div
                     className="
-                      mb-1 grid h-7 w-7 shrink-0 place-items-center overflow-hidden
-                      transition-[height,margin,opacity,transform] duration-200 ease-out
-                      group-data-[compact=true]:mb-0 group-data-[compact=true]:h-0
-                      group-data-[compact=true]:scale-75 group-data-[compact=true]:opacity-0
+                      mb-1 grid h-7 w-7 shrink-0
+                      place-items-center overflow-hidden
+                      transition-[height,margin,opacity,transform]
+                      duration-200 ease-out
+                      group-data-[compact=true]:mb-0
+                      group-data-[compact=true]:h-0
+                      group-data-[compact=true]:scale-75
+                      group-data-[compact=true]:opacity-0
                     "
                   >
                     <Image
@@ -157,71 +256,62 @@ export function ServicesScreen({ go }: ScreenProps) {
           <section key={topic.id} className="mx-4 mt-5 scroll-mt-20">
             <h2 className="mb-4 flex items-center gap-2.5 text-[14px] font-extrabold">
               <span className="h-4 w-1 shrink-0 rounded-full bg-brand" />
+
               <span>{topic.title}</span>
+
               <span className="mr-auto text-[10px] font-semibold text-silver">
                 {topic.services.length} سرویس
               </span>
             </h2>
 
-            {/* کارت‌های سرویس با ارتفاع یکدست و تراز ثابت آیکون */}
+            {/* کارت‌های سرویس */}
             <div className="grid grid-cols-4 gap-2.5">
-              {topic.services.map((srv) => (
-                <Link
-                  key={srv.id}
-                  href={srv.href}
-                  className="
-                    surface
-                    group
-                    relative
-                    flex
-                    h-[94px]
-                    min-w-0
-                    flex-col
-                    items-center
-                    justify-start
-                    gap-1.5
-                    rounded-2xl
-                    px-1.5
-                    pt-2.5
-                    pb-2
-                    transition-all
-                    duration-200
-                    hover:border-brand/30
-                    active:scale-[0.96]
-                  "
-                >
-                  {/* آیکون اختصاصی سرویس (همیشه هم‌تراز در کل ردیف) */}
-                  <div
-                    className="
-                      relative
-                      grid
-                      h-10
-                      w-10
-                      shrink-0
-                      place-items-center
-                      transition-transform
-                      duration-200
-                      group-hover:-translate-y-0.5
-                    "
-                  >
-                    <Image
-                      src={getServiceIcon(srv.id)}
-                      alt={srv.t}
-                      width={40}
-                      height={40}
-                      sizes="40px"
-                      className="h-full w-full object-contain"
-                    />
-                  </div>
+              {topic.services.map((srv) => {
+                const selected = searchParams.get("service") === srv.id;
 
-                  {/* باکس متن با ارتفاع ثابت ۲ خطی و شکست متعادل */}
-                  <div className="flex h-[28px] w-full items-center justify-center">
-                    <span className="line-clamp-2 text-center text-[10px] font-bold leading-[14px] [text-wrap:balance]">
-                      {srv.t}
-                    </span>
-                  </div>
-                </Link>
-              ))}
+                return (
+                  <Link
+                    key={srv.id}
+                    id={`service-${srv.id}`}
+                    href={srv.href}
+                    className={`
+                      surface group relative flex
+                      h-[94px] min-w-0 flex-col
+                      items-center justify-start gap-1.5
+                      rounded-2xl px-1.5 pt-2.5 pb-2
+                      transition-all duration-200
+                      hover:border-brand/30
+                      active:scale-[0.96]
+                      ${selected ? "border-brand/50 bg-brand/5" : ""}
+                    `}
+                  >
+                    {/* آیکون اختصاصی سرویس */}
+                    <div
+                      className="
+                        relative grid h-10 w-10 shrink-0
+                        place-items-center transition-transform
+                        duration-200 group-hover:-translate-y-0.5
+                      "
+                    >
+                      <Image
+                        src={getServiceIcon(srv.id)}
+                        alt={srv.t}
+                        width={40}
+                        height={40}
+                        sizes="40px"
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+
+                    {/* عنوان سرویس */}
+                    <div className="flex h-[28px] w-full items-center justify-center">
+                      <span className="line-clamp-2 text-center text-[10px] font-bold leading-[14px] [text-wrap:balance]">
+                        {srv.t}
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
 
             {i !== filteredTopics.length - 1 && (

@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ArrowLeft, ChevronLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
+
 import {
   loadSession,
   useSessionListener,
   type AppUser,
 } from "@/src/lib/session";
+
 import { BannerDeck } from "./BannerDeck";
 import { quickActions, suggestedLoans } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
@@ -30,25 +32,34 @@ export function HomeScreen({ go }: ScreenProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const blueContentRef = useRef<HTMLDivElement | null>(null);
   const flatCapRef = useRef<HTMLDivElement | null>(null);
+
   const router = useRouter();
-  const [user, setUser] = useState<AppUser>({ loggedIn: false });
+
+  const [user, setUser] = useState<AppUser>({
+    loggedIn: false,
+  });
 
   useEffect(() => {
     const sync = () => setUser(loadSession());
+
     sync();
+
     return useSessionListener(sync);
   }, []);
 
   const hasCreditScore = Boolean(
     user.loggedIn && typeof user.creditScore === "number",
   );
+
   const financialLevel = hasCreditScore
     ? Math.round(((user.creditScore ?? 0) / 900) * 100)
     : null;
 
+  // مدیریت جمع شدن هدر هنگام اسکرول
   useEffect(() => {
     const wrap = wrapRef.current;
     const scroller = wrap?.closest("main");
+
     const blueContent = blueContentRef.current;
     const flatCap = flatCapRef.current;
 
@@ -85,7 +96,9 @@ export function HomeScreen({ go }: ScreenProps) {
 
       const endY = e.changedTouches[0].clientY;
       const deltaY = startY - endY;
+
       const dt = Math.max(1, performance.now() - startTime);
+
       const velocity = Math.abs(deltaY) / dt;
 
       if (velocity >= 0.75) return;
@@ -126,6 +139,37 @@ export function HomeScreen({ go }: ScreenProps) {
     };
   }, []);
 
+  // مدیریت کلیک Quick Actions
+  const handleQuickAction = (action: (typeof quickActions)[number]) => {
+    // یادآور اقساط
+    if (action.href) {
+      router.push(action.href);
+      return;
+    }
+
+    // رفتن به تب وام‌ها
+    if (action.to) {
+      go(action.to);
+      return;
+    }
+
+    // رفتن به تب خدمات و انتخاب سرویس موردنظر
+    if (action.topic) {
+      const params = new URLSearchParams();
+
+      params.set("tab", "services");
+      params.set("topic", action.topic);
+
+      if (action.service) {
+        params.set("service", action.service);
+      }
+
+      router.push(`/?${params.toString()}`, {
+        scroll: false,
+      });
+    }
+  };
+
   return (
     <div ref={wrapRef} className="relative">
       {/* بخش آبی بالایی */}
@@ -136,11 +180,13 @@ export function HomeScreen({ go }: ScreenProps) {
         >
           <div>
             <div className="text-xs font-medium text-white/80">سطح مالی من</div>
+
             {financialLevel !== null ? (
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black">
                   {fa(financialLevel)}
                 </span>
+
                 <span className="text-xs text-white/80">از {fa(100)}</span>
               </div>
             ) : (
@@ -163,10 +209,12 @@ export function HomeScreen({ go }: ScreenProps) {
             <span>
               {financialLevel !== null ? "جزئیات امتیاز" : "اعتبارسنجی کن"}
             </span>
+
             <ChevronLeft size={16} />
           </button>
         </div>
       </div>
+
       {/* بدنه اصلی */}
       <div className="relative z-10 -mt-6 rounded-t-[28px] bg-bg pt-5">
         {/* لایه صاف‌کننده گوشه‌ها */}
@@ -174,30 +222,31 @@ export function HomeScreen({ go }: ScreenProps) {
           ref={flatCapRef}
           className="pointer-events-none absolute inset-x-0 top-0 h-7 bg-bg opacity-0 will-change-[opacity]"
         />
+
         <MarketTicker />
+
         <VipBanner />
+
         {/* Quick Actions */}
         <div className="relative z-10 grid grid-cols-4 gap-3 px-4">
-          {quickActions.map(({ t, ic, badge, to }) => (
+          {quickActions.map((action) => (
             <button
-              key={t}
-              onClick={() =>
-                String(to).startsWith("/") ? router.push(String(to)) : go(to)
-              }
+              key={action.t}
+              onClick={() => handleQuickAction(action)}
               className="surface relative flex aspect-square min-w-0 flex-col items-center justify-center gap-2 rounded-[10px] px-1.5 transition-all duration-200 active:scale-[0.96]"
             >
               {/* نشان اعلان */}
-              {badge != null && (
+              {action.badge != null && (
                 <span className="absolute -right-1 -top-1 z-10 grid h-5 min-w-5 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
-                  {fa(badge)}
+                  {fa(action.badge)}
                 </span>
               )}
 
               {/* تصویر اختصاصی Quick Action */}
               <div className="relative grid h-10 w-10 shrink-0 place-items-center">
                 <Image
-                  src={getQuickActionIcon(ic)}
-                  alt={t}
+                  src={getQuickActionIcon(action.ic)}
+                  alt={action.t}
                   width={40}
                   height={40}
                   sizes="40px"
@@ -207,7 +256,7 @@ export function HomeScreen({ go }: ScreenProps) {
 
               {/* عنوان */}
               <span className="w-full text-center text-[10.5px] font-bold leading-4">
-                {t}
+                {action.t}
               </span>
             </button>
           ))}
@@ -230,14 +279,17 @@ export function HomeScreen({ go }: ScreenProps) {
             </span>
           </button>
         </div>
+
         {/* بنرها */}
         <BannerDeck go={go} />
+
         {/* وام‌های پیشنهادی */}
         <Section
           title="وام‌های پیشنهادی"
           link="مشاهده همه"
           onLink={() => go("loans")}
         />
+
         <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 pb-5">
           {suggestedLoans.map((l) => (
             <div
@@ -278,9 +330,12 @@ export function HomeScreen({ go }: ScreenProps) {
             </div>
           ))}
         </div>
+
         {/* اعتبارسنجی */}
         <Section title="اعتبارسنجی" icon={<Ic n="shieldCheck" size={22} />} />
+
         <CreditGauge />
+
         <div className="h-4" />
       </div>
     </div>
