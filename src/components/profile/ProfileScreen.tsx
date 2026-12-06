@@ -3,7 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { Award, Briefcase, ChevronLeft, MapPin, ShieldCheck, Star } from "lucide-react";
+import {
+  Award,
+  Briefcase,
+  ChevronLeft,
+  MapPin,
+  ShieldCheck,
+  Star,
+} from "lucide-react";
 
 import { accountMenu } from "./data";
 import { ProfileAvatar } from "./ProfileAvatar";
@@ -235,6 +242,7 @@ export function ProfileScreen({ go, active = true }: ScreenProps) {
             اطلاعات شما پس از اعتبارسنجی نمایش داده می‌شود
           </div>
         )}
+        
       </div>
 
       <Section title="اعتبارسنجی" />

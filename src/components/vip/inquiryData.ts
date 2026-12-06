@@ -27,6 +27,7 @@ export type InquiryItem = {
   defaultSelected?: boolean; // در شروع تیک خورده باشد
   wide?: boolean; // کارت تمام‌عرض
   minBalance?: number; // حداقل موجودی لازم برای این استعلام
+  needsPhone?: boolean; // نیاز به شماره تماس دارد (مودال هشدار + فیلد تماس در مرحله‌ی بعد)
   // توضیحات تکمیلی (بازشونده)
   details?: {
     steps: { title: string; desc: string; price: number }[];
@@ -85,10 +86,15 @@ export const inquiryItems: InquiryItem[] = [
     icon: CarFront,
     wide: true,
     minBalance: 500_000,
+    needsPhone: true,
     details: {
       steps: [
         { title: "مرحله اول", desc: "فهرست پلاک‌ها", price: 70_000 },
-        { title: "مرحله دوم", desc: "نام، مدل و قیمت تخمینی (برای هر خودرو)", price: 75_000 },
+        {
+          title: "مرحله دوم",
+          desc: "نام، مدل و قیمت تخمینی (برای هر خودرو)",
+          price: 75_000,
+        },
       ],
       notes: [
         // ۷۰ + (۳ × ۷۵) = ۲۹۵ هزار تومان

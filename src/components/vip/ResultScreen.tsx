@@ -13,6 +13,7 @@ import { ReportData } from "./resultData";
 import { AiAnalysis } from "./AiAnalysis";
 import type { Report } from "./resultStore";
 import { SocialSummary } from "./SocialSummary";
+import { PlatesSection, type PlatePayProps } from "./PlatesSection";
 
 /* ---------- قالب‌بندی ---------- */
 
@@ -29,11 +30,6 @@ const jDate = (v: string) =>
   /^\d{8}$/.test(v)
     ? digits(`${v.slice(0, 4)}/${v.slice(4, 6)}/${v.slice(6)}`)
     : "—";
-// تاریخ میلادی سرویس پلاک به شمسی
-const gDate = (v?: string) => {
-  const d = new Date(v ?? "");
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("fa-IR");
-};
 const sum = <T,>(list: T[], pick: (x: T) => number | string) =>
   list.reduce((a, x) => a + Number(pick(x)), 0);
 
@@ -375,9 +371,10 @@ function sana(data: ReportData): SectionData {
   };
 }
 
-function plates(data: ReportData): SectionData {
+// پلاک‌ها؛ نمایش پلاک‌ها، پرداخت و جزئیات خودرو داخل PlatesSection است
+function plates(data: ReportData, ctx: PlatePayProps): SectionData {
   const help =
-    "پلاک «فعال» در اختیار شخص است و پلاک «فک‌شده» دیگر اعتبار استفاده ندارد.";
+    "پلاک «فعال» در اختیار شخص است و پلاک «فک‌شده» دیگر اعتبار استفاده ندارد. برای دیدن مشخصات فنی هر خودرو، روی پلاک بزنید.";
   const r = ok(data.plates);
   if (!r) return failed(help);
   const active = r.plateNumbers.filter((p) => !p.revoked).length;
@@ -387,34 +384,13 @@ function plates(data: ReportData): SectionData {
     tone: "info",
     headline: `${num(active)} پلاک فعال، ${num(r.plateNumbers.length - active)} پلاک فک‌شده`,
     body: r.plateNumbers.length ? (
-      r.plateNumbers.map((p) => (
-        <Box key={p.serialNumber}>
-          <div className="flex items-center justify-between gap-2 pb-2">
-            <span className="whitespace-pre rounded-lg border-2 border-current border-r-[10px] border-r-blue-700 px-3 py-1.5 text-sm font-black">
-              {p.plateNumber}
-            </span>
-            <span
-              className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                p.revoked ? "bg-silver/15 text-silver" : tones.good.cls
-              }`}
-            >
-              {p.revoked ? "فک‌شده" : "فعال"}
-            </span>
-          </div>
-          {p.revoked && (
-            <Row label="تاریخ فک" value={gDate(p.revokedDateTime)} />
-          )}
-          {p.revokedDescription && (
-            <Row label="توضیح" value={p.revokedDescription} />
-          )}
-          <Row label="شماره سریال" value={digits(p.serialNumber)} />
-        </Box>
-      ))
+      <PlatesSection plates={r.plateNumbers} {...ctx} />
     ) : (
       <Empty text="پلاکی ثبت نشده است." />
     ),
   };
 }
+
 // بدهی مالیاتی
 function tax(data: ReportData): SectionData {
   const help = "بدهی ثبت‌شده در سازمان امور مالیاتی، به تفکیک سال.";
@@ -459,7 +435,10 @@ function social(data: ReportData) {
   return <SocialSummary accounts={r.accounts} />;
 }
 
-const builders: Record<InquiryId, (d: ReportData) => SectionData> = {
+const builders: Record<
+  InquiryId,
+  (d: ReportData, ctx: PlatePayProps) => SectionData
+> = {
   bouncedCheque: cheques,
   loans,
   guarantees,
@@ -473,13 +452,14 @@ const builders: Record<InquiryId, (d: ReportData) => SectionData> = {
 export function ResultScreen({
   report,
   onNew,
+  ...pay
 }: {
   report: Report;
   onNew?: () => void;
-}) {
+} & PlatePayProps) {
   const sections = inquiryItems
     .filter((i) => report.items.includes(i.id))
-    .map((item) => ({ ...item, ...builders[item.id](report.data) }));
+    .map((item) => ({ ...item, ...builders[item.id](report.data, pay) }));
 
   // بخش‌های نیازمند توجه از ابتدا باز هستند
   const [open, setOpen] = useState<InquiryId[]>(() =>
@@ -499,6 +479,7 @@ export function ResultScreen({
   const attention = sections.filter((s) => s.tone === "bad").length;
   const hasMissing = sections.some((s) => s.missing);
   const name = ok(report.data.backCheques)?.name;
+  const created = new Date(report.createdAt);
 
   return (
     <div dir="rtl" className="bg-bg px-4 py-4">
@@ -506,9 +487,16 @@ export function ResultScreen({
       <div className="rounded-3xl bg-brand p-5 text-white">
         <div className="text-[11px] text-white/75">گزارش استعلام</div>
         <h1 className="mt-1 text-xl font-black">{name ?? "نتیجه استعلام"}</h1>
-        <div className="mt-3 flex justify-between gap-3 text-[11px] text-white/85">
+        <div className="mt-3 flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px] text-white/85">
           <span>کد ملی: {digits(report.nationalCode)}</span>
-          <span>{new Date(report.createdAt).toLocaleDateString("fa-IR")}</span>
+          {report.phone && <span>موبایل: {digits(report.phone)}</span>}
+          <span>
+            {created.toLocaleDateString("fa-IR")} ·{" "}
+            {created.toLocaleTimeString("fa-IR", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </span>
         </div>
         <div className="mt-3 rounded-2xl bg-black/20 p-3 text-xs font-bold">
           {attention
