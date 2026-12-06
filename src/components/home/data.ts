@@ -78,24 +78,30 @@ export type QuickAction = {
   t: string;
   ic: string;
   badge?: number;
-  to: Tab;
+  to?: Tab;
+  topic?: string;
+  service?: string;
+  href?: string;
 };
 
 export const quickActions: QuickAction[] = [
   {
     t: "استعلام اعتبار",
     ic: "credit-inquiry",
-    to: "services",
+    topic: "verification",
+    service: "credit-assessment",
   },
   {
-    t: "پرسشنامه مالی",
+    t: "تطبیق هویت",
     ic: "financial-form",
-    to: "services",
+    topic: "information",
+    service: "card-owner-verification",
   },
   {
     t: "استعلام چک",
     ic: "cheque-inquiry",
-    to: "services",
+    topic: "cheque",
+    service: "sayad-cheque-inquiry",
   },
   {
     t: "وام‌ها",
@@ -103,39 +109,44 @@ export const quickActions: QuickAction[] = [
     to: "loans",
   },
   {
-    t: "بیمه",
+    t: "بیمه خودرو",
     ic: "insurance",
-    to: "services",
+    topic: "vehicle",
+    service: "third-party-insurance",
   },
   {
-    t: "سرمایه گذاری",
+    t: "استعلام ضمانت",
     ic: "investment",
-    to: "services",
+    topic: "verification",
+    service: "guaranty-inquiry",
   },
   {
     t: "خدمات خودرو",
     ic: "car-services",
-    to: "services",
+    topic: "vehicle",
   },
   {
-    t: "نیکوکاری",
-    ic: "charity",
-    to: "services",
+    t: "اطلاعات شرکت",
+    ic: "work",
+    topic: "work",
+    service: "company-info",
   },
   {
-    t: "تبدیل اقساط",
+    t: "تبدیل شبا",
     ic: "installment-convert",
-    to: "services",
+    topic: "banking",
+    service: "card-to-iban",
   },
   {
-    t: "خرید گروهی",
-    ic: "group-buy",
-    to: "group",
+    t: "کد پستی",
+    ic: "postal",
+    topic: "postal",
+    service: "postal-code",
   },
   {
     t: "یادآور اقساط",
     ic: "installment-reminder",
     badge: 2,
-    to: "services",
+    href: "/reminders",
   },
 ];
