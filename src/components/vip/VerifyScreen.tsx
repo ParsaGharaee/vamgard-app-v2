@@ -17,6 +17,7 @@ type Props = {
   onBack?: () => void;
   onTopUp?: () => void;
   // باید Promise برگرداند تا لودینگ تا پایان درخواست بماند
+  // اگر هیچ استعلامی شماره نخواهد، phone رشته‌ی خالی است
   onSubmit?: (data: {
     nationalCode: string;
     phone: string;
@@ -42,6 +43,10 @@ export function VerifyScreen({
   const needed = Math.max(total, ...chosen.map((i) => i.minBalance ?? 0));
   const shortage = Math.max(0, needed - balance);
 
+  // فقط اگر حداقل یکی از استعلام‌های انتخابی شماره بخواهد، فیلد تماس نشان داده می‌شود
+  const needsPhone = chosen.some((i) => i.needsPhone);
+  const phoneItems = chosen.filter((i) => i.needsPhone);
+
   const codeValid = isValidNationalCode(code);
   const codeError = code.length === 10 && !codeValid;
   const phoneValid = /^09\d{9}$/.test(phone);
@@ -57,7 +62,8 @@ export function VerifyScreen({
     try {
       await onSubmit?.({
         nationalCode: code,
-        phone,
+        // اگر شماره لازم نیست، چیزی ارسال نمی‌شود
+        phone: needsPhone ? phone : "",
         items: chosen.map((i) => i.id),
       });
     } catch {
@@ -142,50 +148,56 @@ export function VerifyScreen({
         </p>
       </div>
 
-      {/* شماره موبایل */}
-      <div className="surface mt-3 rounded-3xl p-4">
-        <label htmlFor="phone" className="text-sm font-extrabold">
-          شماره موبایل
-        </label>
+      {/* شماره موبایل؛ فقط وقتی یکی از استعلام‌های انتخابی شماره بخواهد */}
+      {needsPhone && (
+        <div className="surface mt-3 rounded-3xl p-4">
+          <label htmlFor="phone" className="text-sm font-extrabold">
+            شماره موبایل
+          </label>
 
-        <div
-          dir="ltr"
-          className={`mt-3 flex items-center gap-2.5 rounded-2xl border px-3 transition ${
-            phoneError
-              ? "border-red-500"
-              : phoneValid
-                ? "border-brand bg-brand/10"
-                : "border-silver/30 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30"
-          }`}
-        >
-          <Smartphone size={20} className="shrink-0 text-accent" />
-          <input
-            id="phone"
-            type="tel"
-            value={
-              phone &&
-              phone.replace(/\d/g, (d) => Number(d).toLocaleString("fa-IR"))
-            }
-            onChange={(e) => setPhone(normalizePhone(e.target.value))}
-            inputMode="numeric"
-            autoComplete="tel"
-            placeholder="۰۹۱۲۳۴۵۶۷۸۹"
-            aria-invalid={phoneError}
-            className="h-11 w-full min-w-0 bg-transparent text-base font-black tracking-widest outline-none placeholder:font-medium placeholder:text-silver/50"
-          />
-          {phoneValid && (
-            <Check size={18} strokeWidth={3} className="shrink-0 text-accent" />
-          )}
+          <div
+            dir="ltr"
+            className={`mt-3 flex items-center gap-2.5 rounded-2xl border px-3 transition ${
+              phoneError
+                ? "border-red-500"
+                : phoneValid
+                  ? "border-brand bg-brand/10"
+                  : "border-silver/30 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/30"
+            }`}
+          >
+            <Smartphone size={20} className="shrink-0 text-accent" />
+            <input
+              id="phone"
+              type="tel"
+              value={
+                phone &&
+                phone.replace(/\d/g, (d) => Number(d).toLocaleString("fa-IR"))
+              }
+              onChange={(e) => setPhone(normalizePhone(e.target.value))}
+              inputMode="numeric"
+              autoComplete="tel"
+              placeholder="۰۹۱۲۳۴۵۶۷۸۹"
+              aria-invalid={phoneError}
+              className="h-11 w-full min-w-0 bg-transparent text-base font-black tracking-widest outline-none placeholder:font-medium placeholder:text-silver/50"
+            />
+            {phoneValid && (
+              <Check
+                size={18}
+                strokeWidth={3}
+                className="shrink-0 text-accent"
+              />
+            )}
+          </div>
+
+          <p
+            className={`mt-2 text-[10.5px] ${phoneError ? "text-red-500" : "text-silver"}`}
+          >
+            {phoneError
+              ? "شماره موبایل معتبر نیست"
+              : `برای «${phoneItems.map((i) => i.title).join("، ")}» لازم است؛ شماره‌ی ۱۱ رقمی که با ۰۹ شروع می‌شود`}
+          </p>
         </div>
-
-        <p
-          className={`mt-2 text-[10.5px] ${phoneError ? "text-red-500" : "text-silver"}`}
-        >
-          {phoneError
-            ? "شماره موبایل معتبر نیست"
-            : "شماره‌ی ۱۱ رقمی که با ۰۹ شروع می‌شود"}
-        </p>
-      </div>
+      )}
 
       {/* نوار پرداخت چسبیده به پایین */}
       <div className="sticky bottom-0 z-20 -mx-4 mt-4 bg-bg px-4 pb-4 pt-2">
@@ -222,7 +234,12 @@ export function VerifyScreen({
 
           <button
             type="button"
-            disabled={loading || !codeValid || !phoneValid || shortage > 0}
+            disabled={
+              loading ||
+              !codeValid ||
+              (needsPhone && !phoneValid) ||
+              shortage > 0
+            }
             onClick={submit}
             className="mt-3 w-full rounded-2xl bg-brand py-3 text-sm font-black text-white transition active:scale-[0.98] disabled:opacity-40"
           >

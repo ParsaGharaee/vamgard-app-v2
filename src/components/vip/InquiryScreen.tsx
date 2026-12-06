@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronDown,
   ChevronLeft,
   Inbox,
   Lock,
+  Phone,
   ShieldCheck,
   Wallet,
 } from "lucide-react";
@@ -29,6 +30,14 @@ type Props = {
 export function InquiryScreen({ balance = 0, onContinue, onTopUp }: Props) {
   const [selected, setSelected] = useState<InquiryId[]>(lastSelected);
 
+  // مودال شماره تماس: آیتم‌هایی که نیاز به شماره دارند + اکشنی که بعد از تأیید اجرا می‌شود
+  const [pendingPhone, setPendingPhone] = useState<{
+    items: InquiryItem[];
+    confirm: () => void;
+  } | null>(null);
+
+  const closePhoneModal = useCallback(() => setPendingPhone(null), []);
+
   const chosen = inquiryItems.filter((i) => selected.includes(i.id));
   const total = chosen.reduce((sum, i) => sum + i.price, 0);
 
@@ -36,18 +45,43 @@ export function InquiryScreen({ balance = 0, onContinue, onTopUp }: Props) {
 
   const toggle = (item: InquiryItem) => {
     if (item.required) return; // مورد اجباری قابل حذف نیست
+
+    const isOn = selected.includes(item.id);
+
+    // فعال کردن استعلامی که شماره تماس می‌خواهد → اول مودال
+    if (item.needsPhone && !isOn) {
+      setPendingPhone({
+        items: [item],
+        confirm: () => setSelected((prev) => [...prev, item.id]),
+      });
+      return;
+    }
+
     setSelected((prev) =>
-      prev.includes(item.id)
-        ? prev.filter((id) => id !== item.id)
-        : [...prev, item.id],
+      isOn ? prev.filter((id) => id !== item.id) : [...prev, item.id],
     );
   };
 
   // انتخاب همه، یا برگشت به فقط موارد اجباری
-  const toggleAll = () =>
-    setSelected(
-      inquiryItems.filter((i) => !allSelected || i.required).map((i) => i.id),
+  const toggleAll = () => {
+    const next = inquiryItems
+      .filter((i) => !allSelected || i.required)
+      .map((i) => i.id);
+
+    // آیتم‌هایی که با «انتخاب همه» تازه اضافه می‌شوند و شماره می‌خواهند
+    const newlyAddedPhone = inquiryItems.filter(
+      (i) => i.needsPhone && next.includes(i.id) && !selected.includes(i.id),
     );
+
+    if (newlyAddedPhone.length > 0) {
+      setPendingPhone({
+        items: newlyAddedPhone,
+        confirm: () => setSelected(next),
+      });
+      return;
+    }
+    setSelected(next);
+  };
 
   return (
     <div dir="rtl" className="bg-bg px-4 pt-4">
@@ -157,6 +191,18 @@ export function InquiryScreen({ balance = 0, onContinue, onTopUp }: Props) {
           </button>
         </div>
       </div>
+
+      {/* مودال شماره تماس */}
+      {pendingPhone && (
+        <PhoneRequiredModal
+          items={pendingPhone.items}
+          onCancel={closePhoneModal}
+          onConfirm={() => {
+            pendingPhone.confirm();
+            setPendingPhone(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -287,6 +333,140 @@ function InquiryCard({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// مودال هشدار نیاز به شماره تماس (برای یک یا چند استعلام)
+function PhoneRequiredModal({
+  items,
+  onConfirm,
+  onCancel,
+}: {
+  items: InquiryItem[];
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const plural = items.length > 1;
+
+  // همیشه آخرین onCancel را نگه می‌دارد تا افکت دوباره اجرا نشود
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+
+  useEffect(() => {
+    // برای انیمیشن ورود
+    const raf = requestAnimationFrame(() => setVisible(true));
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancelRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  return (
+    <div
+      dir="rtl"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="phone-modal-title"
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+    >
+      {/* پس‌زمینه */}
+      <div
+        onClick={onCancel}
+        className={`absolute inset-0 bg-black/50 backdrop-blur-sm transition-opacity duration-300 ${
+          visible ? "opacity-100" : "opacity-0"
+        }`}
+      />
+
+      {/* بدنه */}
+      <div
+        className={`surface relative w-full max-w-sm overflow-hidden rounded-t-[32px] p-6 pt-7 text-center shadow-2xl transition-all duration-300 sm:rounded-[32px] ${
+          visible
+            ? "translate-y-0 opacity-100"
+            : "translate-y-10 opacity-0 sm:scale-95"
+        }`}
+      >
+        {/* دایره‌های تزئینی */}
+        <div className="pointer-events-none absolute -right-10 -top-12 h-36 w-36 rounded-full bg-brand/10" />
+        <div className="pointer-events-none absolute -left-8 top-20 h-20 w-20 rounded-full border-[10px] border-brand/10" />
+
+        {/* آیکن */}
+        <div className="relative mx-auto grid h-20 w-20 place-items-center">
+          <span className="absolute inset-0 rounded-full bg-brand/10" />
+          <span className="absolute inset-2 rounded-full bg-brand/15" />
+          <span className="relative grid h-14 w-14 place-items-center rounded-full bg-brand text-white shadow-lg">
+            <Phone size={26} />
+          </span>
+        </div>
+
+        <h3
+          id="phone-modal-title"
+          className="relative mt-5 text-base font-black"
+        >
+          {plural
+            ? "این استعلام‌ها به شماره تماس نیاز دارند"
+            : "این استعلام به شماره تماس نیاز دارد"}
+        </h3>
+        <p className="relative mt-2 text-xs leading-6 text-silver">
+          {plural
+            ? "برای انجام این استعلام‌ها"
+            : `برای انجام «${items[0].title}»`}
+          ، در مرحله‌ی بعد باید شماره تماس را هم وارد کنید.
+        </p>
+
+        {/* خلاصه‌ی آیتم‌ها */}
+        <ul className="relative mt-5 max-h-52 space-y-2 overflow-y-auto text-right">
+          {items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <li
+                key={item.id}
+                className="flex items-center gap-3 rounded-2xl bg-brand/10 p-3"
+              >
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-brand text-white">
+                  <Icon size={20} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-extrabold">
+                    {item.title}
+                  </div>
+                  <div className="text-[10.5px] text-silver">
+                    نیازمند شماره تماس
+                  </div>
+                </div>
+                <div className="shrink-0 text-sm font-black text-accent">
+                  {money(item.price)}{" "}
+                  <span className="text-[10px] font-medium">تومان</span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* دکمه‌ها */}
+        <div className="relative mt-6 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-brand py-3 text-sm font-black text-white transition active:scale-[0.98]"
+          >
+            <Check size={16} strokeWidth={3} />
+            متوجه شدم، اضافه کن
+          </button>
+          <button
+            type="button"
+            onClick={onCancel}
+            className="w-full rounded-2xl py-3 text-sm font-bold text-silver transition active:scale-[0.98]"
+          >
+            انصراف
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
