@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Users,
@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
 import { LegalIdInput, isValidLegalId } from "../shared/inputs/LegalIdInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface BoardMember {
   nationalId: string;
@@ -44,56 +45,33 @@ export default function BoardMembersFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidLegalId(companyId)) return;
+    const normalizedCompanyId = toEnDigits(companyId || "").trim();
+    if (!isValidLegalId(normalizedCompanyId)) return;
 
     setLoading(true);
     try {
-      // GET /kyb/v2/clients/{clientId}/boardMembers?companyId=${companyId}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KBIE-20000100000",
-        trackId: "2c122a95-62b52e7b87d9",
-        result: {
-          boardMembers: [
-            {
-              nationalId: "0074232995",
-              firstName: "سارا",
-              lastName: "صالحی",
-              roleCode: 1,
-              roleName: "عضو اصلی هیئت مدیره",
-            },
-            {
-              nationalId: "0061234567",
-              firstName: "امیر",
-              lastName: "رضایی",
-              roleCode: 2,
-              roleName: "مدیرعامل و رئیس هیئت مدیره",
-            },
-          ],
-          shareHolders: [
-            {
-              nationalId: "0057852199",
-              firstName: "کبری",
-              lastName: "صالحی",
-              percentage: 71.5,
-            },
-            {
-              nationalId: "0074232995",
-              firstName: "سارا",
-              lastName: "صالحی",
-              percentage: 28.5,
-            },
-          ],
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/kyb/v2/clients/{clientId}/boardMembers",
+        query: {
+          companyId: String(normalizedCompanyId),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "kyb-board-members-get",
+        scope: "kyb:board-members:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as BoardMembersResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام اعضای هیئت مدیره. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام اعضای هیئت مدیره. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

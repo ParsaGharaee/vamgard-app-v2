@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   UserCheck,
@@ -18,6 +18,7 @@ import {
   isValidBirthDate,
 } from "../shared/inputs/BirthDateInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface ForeignerIdResult {
   firstName: string;
@@ -51,33 +52,41 @@ export default function ForeignerIdFlow() {
 
     setLoading(true);
     try {
-      // GET /kyc/v2/clients/{clientId}/foreignerIdInquiry?foreignerId=${foreignerId}&birthDate=${encodeURIComponent(birthDate)}
-      await new Promise((r) => setTimeout(r, 1500));
+      const callInquiry = (query: Record<string, string>) =>
+        inquireRaw({
+          method: "GET",
+          path: "/kyc/v2/clients/{clientId}/foreignerIdInquiry",
+          query,
+        });
 
-      const mockResponse = {
-        responseCode: "FN-KCVH-20004300000",
-        trackId: "foreignerId-inq-trckId",
-        result: {
-          firstName: "اسدالله",
-          lastName: "سامانی",
-          fullName: "سیداحمد",
-          fatherName: "سیدرجب",
-          ancestorName: "حسین",
-          gender: "مرد",
-          nationality: "Afghanistan",
-          identificationDocumentTypeTitle: "کارت آمایش",
-          identificationDocumentNumber: "9975248674",
-        },
-        status: "DONE",
-      };
+      let live = await callInquiry({
+        foreignerId: String(foreignerId),
+        birthDate: String(birthDate),
+      });
 
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      if (!live.ok) {
+        live = await callInquiry({
+          foreignerId: String(foreignerId),
+          birthdate: String(birthDate),
+        });
+      }
+
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult(payload as ForeignerIdResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام اطلاعات هویتی اتباع خارجی. لطفاً مجدداً تلاش کنید."
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام اطلاعات هویتی اتباع خارجی. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }

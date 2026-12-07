@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import { MapPin, ShieldAlert, Copy, Check, Building2 } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
@@ -6,7 +6,8 @@ import {
   PostalCodeInput,
   isValidPostalCode,
 } from "../shared/inputs/PostalCodeInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface PostalCodeResult {
   postalCode: string;
@@ -41,42 +42,31 @@ export default function PostalCodeFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidPostalCode(postalCode)) return;
+    const normalizedPostalCode = toEnDigits(postalCode || "").trim();
+    if (!isValidPostalCode(normalizedPostalCode)) return;
 
     setLoading(true);
     try {
-      // GET /ecity/v2/clients/{clientId}/postalCode?postalCode=${postalCode}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-EYRO-20001500000",
-        trackId: "423068ef-995a-443d-936c-87bbe19f5b5c",
-        result: {
-          postalCode,
-          street: "کوچه امیرانی",
-          localityName: "تهران",
-          province: "تهران",
-          buildingName: null,
-          description: null,
-          floor: "1",
-          houseNumber: "4",
-          localityType: "شهر",
-          street2: "کوچه دربندی",
-          subLocality: "دکترهوشیار",
-          townShip: "تهران",
-          zone: "مرکزی",
-          address: "شهر تهران، محله دکتر معین، کوچه شهید اکبری، خیابان صالحی، پلاک ۴",
-          buildingId: "6707727",
-          plateName: "4",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/ecity/v2/clients/{clientId}/postalCode",
+        query: {
+          postalCode: String(normalizedPostalCode),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "ecity-postal-code-inquiry-get",
+        scope: "ecity:cc-postal-code-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as PostalCodeResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام کد پستی. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در استعلام کد پستی. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

@@ -16,6 +16,7 @@ import {
   isValidCardImage,
 } from "../shared/inputs/CardImageInput";
 import { fa } from "@/src/lib/format";
+import { inquireUpload } from "@/src/lib/finnotech/api-client";
 
 type OcrRequestType = "uploadCardFront" | "uploadCardBack";
 
@@ -61,41 +62,35 @@ export default function NationalCardOcrFlow() {
       formData.append("cardImage", cardImage!);
       formData.append("type", type);
 
-      // POST /kyc/v2/clients/{clientId}/ocr?trackId=${crypto.randomUUID()}
-      await new Promise((r) => setTimeout(r, 1700));
+      const live = await inquireUpload({
+        method: "POST",
+        path: "/kyc/v2/clients/{clientId}/ocr",
+        serviceId: "kyc-ocr-verification-post",
+        formData,
+      });
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string"
+            ? live.error
+            : "خطا در استخراج اطلاعات کارت ملی",
+        );
+      }
 
-      const mockResponse =
-        type === "uploadCardFront"
-          ? {
-              responseCode: "FN-BRFH-20001300000",
-              trackId: "3e35adb9-0164-4d5a-9259-70024eff51c9",
-              result: {
-                nationalCode: "0024143331",
-                firstName: "سیمون",
-                lastName: "دوبوار",
-                fatherName: "عباس",
-                birthDate: "1375/11/02",
-                expirationDate: "1405/11/04",
-                docType: "national-card-front" as const,
-              },
-              status: "DONE",
-            }
-          : {
-              responseCode: "FN-BRFH-20001300000",
-              trackId: "7a12cdb9-0164-4d5a-9259-70024eff51c9",
-              result: {
-                serial: "1R29366454",
-                docType: "national-card-back" as const,
-              },
-              status: "DONE",
-            };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const payload = (live.result || {}) as NationalCardOcrResult & {
+        docType?: string;
+      };
+      setTrackId(String(live.trackId || crypto.randomUUID()));
+      setResult({
+        ...payload,
+        docType:
+          type === "uploadCardFront" ? "national-card-front" : "national-card-back",
+      });
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استخراج اطلاعات کارت ملی. لطفاً از واضح بودن تصویر و فرمت JPG اطمینان حاصل کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استخراج اطلاعات کارت ملی. لطفاً از واضح بودن تصویر و فرمت JPG اطمینان حاصل کنید.",
       );
     } finally {
       setLoading(false);

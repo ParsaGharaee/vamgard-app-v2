@@ -1,11 +1,12 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import { ShieldAlert, ShieldCheck, AlertTriangle, Car } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
 import { NationalCodeInput, isValidNationalCode } from "../shared/inputs/NationalCodeInput";
 import { MobileInput, isValidMobile } from "../shared/inputs/MobileInput";
 import { LicenseNumberInput, isValidLicenseNumber } from "../shared/inputs/LicenseNumberInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface NegativeScoreResult {
   LicenseNumber: string;
@@ -31,35 +32,42 @@ export default function NegativeScoreFlow() {
     setShowFormErrors(true);
 
     if (
-      !isValidLicenseNumber(licenseNumber) ||
-      !isValidNationalCode(nationalID) ||
-      !isValidMobile(mobile)
+      !isValidLicenseNumber(toEnDigits(licenseNumber || "").trim()) ||
+      !isValidNationalCode(toEnDigits(nationalID || "").trim()) ||
+      !isValidMobile(toEnDigits(mobile || "").trim())
     ) {
       return;
     }
+    const normalizedLicense = toEnDigits(licenseNumber || "").trim();
+    const normalizedNationalId = toEnDigits(nationalID || "").trim();
+    const normalizedMobile = toEnDigits(mobile || "").trim();
 
     setLoading(true);
     try {
-      // GET /billing/v2/clients/{clientId}/negativeScore?licenseNumber=...&nationalID=...&mobile=...
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-BGFH-20000300000",
-        trackId: "266dcf92-753c-47db-b0f9-cbbe57abffdd",
-        result: {
-          LicenseNumber: licenseNumber,
-          NegativeScore: "0",
-          OffenseCount: null,
-          Rule: "-",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/billing/v2/clients/{clientId}/negativeScore",
+        query: {
+          licenseNumber: String(normalizedLicense),
+          nationalID: String(normalizedNationalId),
+          mobile: String(normalizedMobile),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "billing-negative-score-get",
+        scope: "billing:cc-negative-score:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as NegativeScoreResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام نمره منفی گواهینامه. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام نمره منفی گواهینامه. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

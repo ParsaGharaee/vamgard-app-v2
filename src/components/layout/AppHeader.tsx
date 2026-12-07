@@ -18,10 +18,11 @@ import { ThemeToggle } from "./ThemeToggle";
 import VamGardLogo from "../brand/VamGardLogo";
 import { Tab } from "@/src/types/navigation";
 import { serviceTopics } from "../services/data";
-import { loans } from "../loans/data";
+import { loans as staticLoans } from "../loans/data";
 import { BANKS, type BankKey } from "@/src/lib/constants/banks";
 import { Bank } from "../ui";
 import { fa } from "@/src/lib/format";
+import { fetchAllSiteLoans, type SiteLoan } from "@/src/lib/loans/api";
 
 type SearchScope = "services" | "loans" | "profile";
 
@@ -79,6 +80,7 @@ export function AppHeader({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [liveLoans, setLiveLoans] = useState<SiteLoan[]>([]);
 
   useEffect(() => {
     setOpen(false);
@@ -91,6 +93,21 @@ export function AppHeader({
       return () => clearTimeout(t);
     }
   }, [open]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const items = await fetchAllSiteLoans();
+        if (!cancelled && items.length > 0) setLiveLoans(items);
+      } catch {
+        /* keep static fallback */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const allItems = useMemo<SearchItem[]>(() => {
     const services: SearchItem[] = serviceTopics.flatMap((topic) =>
@@ -105,19 +122,23 @@ export function AppHeader({
       }))
     );
 
-    const loanItems: SearchItem[] = loans.map((l) => ({
-      id: `loan-${l.id}`,
-      title: l.t,
-      subtitle: `بانک ${BANKS[l.bank].n} • تا ${fa(l.a)} میلیون • سود ${fa(l.r)}٪`,
-      keywords: `${l.cat} ${BANKS[l.bank].n} ${l.a}`,
-      scope: "loans" as const,
-      scopeLabel: "وام",
-      href: `/loans/${l.id}`,
-      bankKey: l.bank,
-    }));
+    const source = liveLoans.length > 0 ? liveLoans : staticLoans;
+    const loanItems: SearchItem[] = source.map((l) => {
+      const bankName = ("bankName" in l && l.bankName) || BANKS[l.bank]?.n || "بانک";
+      return {
+        id: `loan-${l.id}`,
+        title: l.t,
+        subtitle: `${bankName} • تا ${fa(l.a)} میلیون • سود ${fa(l.r)}٪`,
+        keywords: `${l.cat} ${bankName} ${l.a} ${l.shortDescription || ""}`,
+        scope: "loans" as const,
+        scopeLabel: "وام",
+        href: `/loans/${encodeURIComponent(l.id)}`,
+        bankKey: l.bank,
+      };
+    });
 
     return [...loanItems, ...services, ...PROFILE_ITEMS];
-  }, []);
+  }, [liveLoans]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();

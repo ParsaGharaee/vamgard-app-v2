@@ -2,13 +2,14 @@
 import { useState } from "react";
 import { Zap, Flame, ShieldAlert, Receipt, Calendar } from "lucide-react";
 
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
 import { SelectOption } from "../shared/inputs/VamSelect";
 import { BillParameterInput, BillType, isValidBillParameter } from "../shared/inputs/BillParameterInput";
 import { ServiceHeader } from "../shared/ServiceHeader";
 import { VamSelect } from "../shared/VamSelect";
 import { VamButton } from "../shared/VamButton";
 import { InfoRow } from "../shared/InfoRow";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface BillItem {
   billId: string;
@@ -28,7 +29,7 @@ const BILL_OPTIONS: SelectOption[] = [
 ];
 
 const formatAmount = (amount: string) => {
-  const num = Number(amount);
+  const num = Number(toEnDigits(String(amount ?? 0)));
   if (!num || num === 0) return "صفر (تسویه شده)";
   return `${fa(num.toLocaleString("en-US"))} ریال`;
 };
@@ -47,49 +48,32 @@ export default function BillHistoryFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidBillParameter(parameter)) return;
+    const normalizedParameter = toEnDigits(parameter || "").trim();
+    if (!isValidBillParameter(normalizedParameter)) return;
 
     setLoading(true);
     try {
-      // GET /billing/v2/clients/{clientId}/billHistoryInquiry?type=...&parameter=...
-      await new Promise((r) => setTimeout(r, 1500));
-
-      // پاسخ تستی مطابق مستندات فینوتک
-      const mockResponse = {
-        responseCode: "FN-BGVH-20001500000",
-        trackId: "df5bdf96-dc4-088e36f105c8",
-        result: {
-          bills: [
-            {
-              billId: "3375845754",
-              payId: "0000000002696",
-              amount: "0",
-              date: "1403/07/25",
-              info: {
-                companyName: billType === "Electricity" ? "شرکت توزیع نیروی برق" : "شرکت گاز استان تهران",
-                customerName: "علی رضایی",
-              },
-            },
-            {
-              billId: "3375845754",
-              payId: "0000001450219",
-              amount: "1450000",
-              date: "1403/05/20",
-              info: {
-                companyName: billType === "Electricity" ? "شرکت توزیع نیروی برق" : "شرکت گاز استان تهران",
-                customerName: "علی رضایی",
-              },
-            },
-          ],
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setBills(mockResponse.result.bills);
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/billing/v2/clients/{clientId}/billHistoryInquiry",
+        query: { type: String(billType), parameter: String(normalizedParameter) },
+        serviceId: "billing-bill-history-inquiry-get",
+        scope: "billing:bill-history-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      const rows = Array.isArray(payload?.bills)
+        ? payload.bills
+        : Array.isArray(payload?.Bills)
+          ? payload.Bills
+          : [];
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setBills(rows as BillItem[]);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در دریافت تاریخچه قبض. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(e instanceof Error ? e.message : "خطا در دریافت تاریخچه قبض.");
     } finally {
       setLoading(false);
     }

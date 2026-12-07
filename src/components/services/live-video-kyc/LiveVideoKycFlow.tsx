@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -27,15 +27,22 @@ import {
   isValidLiveVideo,
 } from "../shared/inputs/LiveVideoInput";
 import { fa } from "@/src/lib/format";
+import { inquireUpload } from "@/src/lib/finnotech/api-client";
 
 interface LiveVideoKycResult {
-  faceVerification: number;
-  liveness: number;
-  speechSimilarity?: number;
-  printLiveness: string;
-  replayLiveness: string;
-  trackingCode: string;
+  faceVerification: number | string;
+  liveness: number | string;
+  speechSimilarity?: number | string;
+  printLiveness?: string | number;
+  replayLiveness?: string | number;
+  trackingCode?: string;
 }
+
+const normalizePercent = (v: unknown) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return 0;
+  return n <= 1 ? n * 100 : n;
+};
 
 const MetricBar = ({
   label,
@@ -107,29 +114,49 @@ export default function LiveVideoKycFlow() {
         formData.append("speechText", speechText.trim());
       }
 
-      // POST /kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard?trackId=${crypto.randomUUID()}
-      await new Promise((r) => setTimeout(r, 1800));
-
-      const mockResponse = {
-        responseCode: "FN-BRFH-20000810000",
-        trackId: "5ddcd262-2c28-467a-848d-7cef8de85c1c",
-        result: {
-          faceVerification: 95.7,
-          liveness: 80.3,
-          ...(speechText.trim() ? { speechSimilarity: 88.3 } : {}),
-          printLiveness: "0.4205",
-          replayLiveness: "0.0394",
-          trackingCode: "123456",
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const live = await inquireUpload({
+        method: "POST",
+        path: "/kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCard",
+        serviceId: "kyc-compare-live-video-with-national-card-post",
+        formData,
+      });
+      let useRes = live;
+      // Some client hosts expose the legacy path with Image suffix.
+      if (!useRes.ok) {
+        const alt = await inquireUpload({
+          method: "POST",
+          path: "/kyc/v2/clients/{clientId}/compareLiveVideoWithNationalCardImage",
+          serviceId: "kyc-compare-live-video-with-national-card-post",
+          formData,
+        });
+        if (alt.ok) useRes = alt;
+      }
+      if (!useRes.ok) {
+        throw new Error(
+          typeof useRes.error === "string" ? useRes.error : "خطا در استعلام فینوتک",
+        );
+      }
+      const payload = ((useRes.result as any)?.result ||
+        useRes.result ||
+        {}) as Record<string, unknown>;
+      setTrackId(String(useRes.trackId || payload.trackId || ""));
+      setResult({
+        faceVerification: Number(payload.faceVerification ?? 0),
+        liveness: Number(payload.liveness ?? 0),
+        speechSimilarity:
+          payload.speechSimilarity === undefined
+            ? undefined
+            : Number(payload.speechSimilarity),
+        printLiveness: payload.printLiveness as string | number | undefined,
+        replayLiveness: payload.replayLiveness as string | number | undefined,
+        trackingCode: String(payload.trackingCode || payload.referenceId || ""),
+      });
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در بررسی انطباق ویدئو زنده با عکس کارت ملی. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در بررسی انطباق ویدئو زنده با عکس کارت ملی. لطفاً مجدداً تلاش کنید.",
       );
     } finally {
       setLoading(false);
@@ -148,11 +175,14 @@ export default function LiveVideoKycFlow() {
     setGeneralError("");
   };
 
-  const facePassed = result ? result.faceVerification > 0.9 : false;
-  const livenessPassed = result ? result.liveness > 0.001 : false;
+  const facePct = normalizePercent(result?.faceVerification);
+  const livePct = normalizePercent(result?.liveness);
+  const speechPct = normalizePercent(result?.speechSimilarity);
+  const facePassed = facePct >= 90;
+  const livenessPassed = livePct >= 50;
   const speechPassed =
     result?.speechSimilarity !== undefined
-      ? result.speechSimilarity > 0.5
+      ? speechPct >= 50
       : true;
   const overallPassed = facePassed && livenessPassed && speechPassed;
 
@@ -277,18 +307,18 @@ export default function LiveVideoKycFlow() {
               <div className="space-y-2.5 mb-4">
                 <MetricBar
                   label="درصد تطبیق چهره با کارت ملی"
-                  value={result.faceVerification}
+                  value={facePct}
                   passed={facePassed}
                 />
                 <MetricBar
                   label="میزان لایو بودن ویدئو"
-                  value={result.liveness}
+                  value={livePct}
                   passed={livenessPassed}
                 />
                 {result.speechSimilarity !== undefined && (
                   <MetricBar
                     label="درصد تشابه گفتار با متن ورودی"
-                    value={result.speechSimilarity}
+                    value={speechPct}
                     passed={speechPassed}
                   />
                 )}
@@ -296,22 +326,22 @@ export default function LiveVideoKycFlow() {
 
               <InfoRow
                 label="احتمال ضبط از روی عکس"
-                value={fa(result.printLiveness)}
+                value={result.printLiveness ? fa(String(result.printLiveness)) : "—"}
               />
               <InfoRow
                 label="احتمال ضبط از روی ویدئو"
-                value={fa(result.replayLiveness)}
+                value={result.replayLiveness ? fa(String(result.replayLiveness)) : "—"}
               />
               <InfoRow
                 label="کد پیگیری ثبت احوال"
-                value={fa(result.trackingCode)}
+                value={result.trackingCode ? fa(result.trackingCode) : "—"}
               />
             </div>
 
             <div className="surface rounded-2xl p-3.5 border border-line/5 flex items-start gap-2 text-[11px] text-silver leading-5">
               <Info size={15} className="text-brand shrink-0 mt-0.5" />
               <span>
-                حد آستانه تایید: تطبیق چهره بیش از ۰٫۹، لایو بودن بیش از ۰٫۰۰۱ و تشابه گفتار بیش از ۰٫۵.
+                حد آستانه تایید: تطبیق چهره ≥ ۹۰٪، لایو بودن ≥ ۵۰٪ و تشابه گفتار ≥ ۵۰٪.
               </span>
             </div>
 

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   HeartPulse,
@@ -18,6 +18,7 @@ import {
   isValidBirthDate,
 } from "../shared/inputs/BirthDateInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface DeathStatusResult {
   deathStatus: string;
@@ -44,26 +45,46 @@ export default function DeathStatusFlow() {
 
     setLoading(true);
     try {
-      // GET /kyc/v2/clients/{clientId}/deathStatusInquiry?nationalCode=${nationalCode}&birthDate=${encodeURIComponent(birthDate)}
-      await new Promise((r) => setTimeout(r, 1500));
+      const callInquiry = (query: Record<string, string>) =>
+        inquireRaw({
+          method: "GET",
+          path: "/kyc/v2/clients/{clientId}/deathStatusInquiry",
+          query,
+        });
 
-      const mockResponse = {
-        trackId: "9602281200",
-        responseCode: "FN-KCFH-20002500000",
-        result: {
-          deathStatus: "زنده",
-          trackingCode: "123",
-        },
-        status: "DONE",
-      };
+      // Do not pre-encode birthDate; gateway/client handle encoding.
+      let live = await callInquiry({
+        nationalCode: String(nationalCode),
+        birthDate: String(birthDate),
+      });
 
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      // Finnotech variants sometimes expect birthdate (lower-case d).
+      if (!live.ok) {
+        live = await callInquiry({
+          nationalCode: String(nationalCode),
+          birthdate: String(birthDate),
+        });
+      }
+
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult({
+        deathStatus: String(payload.deathStatus || payload.status || "نامشخص"),
+        trackingCode: String(payload.trackingCode || ""),
+      });
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام وضعیت حیات. لطفاً مجدداً تلاش کنید."
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام وضعیت حیات. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }
@@ -78,7 +99,8 @@ export default function DeathStatusFlow() {
     setGeneralError("");
   };
 
-  const isAlive = result?.deathStatus === "زنده";
+  const normalizedStatus = result?.deathStatus?.trim() || "نامشخص";
+  const isAlive = normalizedStatus === "زنده";
 
   return (
     <div className="bg-bg min-h-screen text-ink pb-10">
@@ -148,7 +170,7 @@ export default function DeathStatusFlow() {
                 }`}
               >
                 {isAlive ? <ShieldCheck size={34} /> : <UserX size={34} />}
-                <div className="text-lg font-black">{result.deathStatus}</div>
+                <div className="text-lg font-black">{normalizedStatus}</div>
                 <div className="text-[11px] font-bold opacity-85">
                   {isAlive
                     ? "در سامانه ثبت احوال در قید حیات ثبت شده است."
@@ -168,7 +190,7 @@ export default function DeathStatusFlow() {
               />
               <InfoRow
                 label="کد رهگیری ثبت احوال"
-                value={fa(result.trackingCode)}
+                value={fa(result.trackingCode || trackId || "—")}
               />
             </div>
 

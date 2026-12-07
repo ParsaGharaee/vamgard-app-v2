@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Landmark,
@@ -10,7 +10,8 @@ import {
 } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
 import { IbanInput, isValidIban } from "../shared/inputs/IbanInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface DepositOwner {
   firstName: string;
@@ -82,45 +83,41 @@ export default function IbanInquiryFlow() {
   const [result, setResult] = useState<IbanInquiryResult | null>(null);
   const [trackId, setTrackId] = useState("");
 
+  const normalizeIban = (raw: string) => {
+    const base = toEnDigits(raw || "").toUpperCase().replace(/\s+/g, "");
+    return base.startsWith("IR") ? base : `IR${base}`;
+  };
+
   const handleInquiry = async () => {
     setGeneralError("");
     setShowFormErrors(true);
 
     if (!isValidIban(iban)) return;
+    const normalizedIban = normalizeIban(iban);
 
     setLoading(true);
     try {
-      // GET /oak/v2/clients/{clientId}/ibanInquiry?iban=${iban}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-OHKZ-20003400000",
-        trackId: "34dd9c02-d88d-44c8-8833-9495f4765d17",
-        result: {
-          IBAN: iban,
-          bankName: "بانک آینده",
-          deposit: "0300000001007",
-          depositDescription: "حساب فعال است",
-          depositComment: "معتبر برای واریز",
-          depositOwners: [
-            {
-              firstName: "شیما",
-              lastName: "کیایی",
-            },
-          ],
-          depositStatus: "02",
-          errorDescription: "بدون خطا",
-          bankCode: "062",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/oak/v2/clients/{clientId}/ibanInquiry",
+        query: {
+          iban: String(normalizedIban),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "oak-iban-inquiry-get",
+        scope: "oak:iban-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as IbanInquiryResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام اطلاعات شبا و صاحبان حساب. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام اطلاعات شبا و صاحبان حساب. لطفاً مجدداً تلاش کنید."
       );
     } finally {
       setLoading(false);

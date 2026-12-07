@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -16,7 +16,11 @@ import {
   NationalCodeInput,
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
+import { MobileInput, isValidMobile } from "../shared/inputs/MobileInput";
+import { OtpInput } from "../shared/inputs/OtpInput";
 import { fa } from "@/src/lib/format";
+import { authorizeSms, inquireRaw, verifySms } from "@/src/lib/finnotech/api-client";
+import { rememberPersonNationalCode } from "@/src/lib/profileIdentity";
 
 interface GuarantyDebtorItem {
   debtorFirstName: string;
@@ -52,6 +56,9 @@ interface GuarantyInquiryResult {
   debtorList: GuarantyDebtorItem[];
 }
 
+const SERVICE_ID =
+  "credit-v2-clients-client-id-users-nid-sms-guaranty-inquiry-get-inquiry-get";
+
 const parseAmount = (val?: string | number | null) => {
   if (val === undefined || val === null || val === "") return 0;
   const num = Number(val);
@@ -71,78 +78,115 @@ const formatCompactJalali = (raw?: string) => {
 };
 
 export default function GuarantyInquiryFlow() {
+  const [step, setStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
   const [generalError, setGeneralError] = useState("");
   const [showFormErrors, setShowFormErrors] = useState(false);
 
   const [nid, setNid] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [smsTrackId, setSmsTrackId] = useState("");
+  const [otpKey, setOtpKey] = useState(0);
+  const [otpError, setOtpError] = useState("");
   const [result, setResult] = useState<GuarantyInquiryResult | null>(null);
   const [trackId, setTrackId] = useState("");
 
-  const handleInquiry = async () => {
+  const handleSendOtp = async () => {
     setGeneralError("");
+    setOtpError("");
     setShowFormErrors(true);
 
-    if (!isValidNationalCode(nid)) return;
+    if (!isValidNationalCode(nid) || !isValidMobile(mobile)) return;
 
     setLoading(true);
     try {
-      // GET /credit/v2/clients/{clientId}/users/${nid}/sms/guarantyInquiry
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-CTKZ-20002300000",
-        trackId: "0705ae6c-ac95-4574-moho-0e85d149d9bf",
-        result: {
-          guarantyFirstName: "امیرمحمد",
-          guarantyLastName: "اسد",
-          guarantyNationalCode: nid,
-          guarantyLegalId: null,
-          inquiryResultId: "12345678",
-          debtorList: [
-            {
-              debtorFirstName: "اکبر",
-              debtorLastName: "اکبری",
-              totalAmount: "97488736",
-              benefitAmount: "90445871",
-              obligationAmount: "0",
-              suspiciousAmount: "0",
-              deferredAmount: "0",
-              orginalAmount: "300000000",
-              pastExpiredAmount: "0",
-              bankCode: "13",
-              setDate: "13980521",
-              endDate: "14010621",
-              guarantyPercent: "100",
-              requestNumber: "2222222222222222",
-              requestType: "3",
-              branchCode: "00144",
-              branchDescription: "بانک صادرات - شعبه شهید نامجو",
-              guarantyIdNumber: "0123456789",
-              guarantyLegalId: "0",
-              defunctAmount: null,
-              commitmentBalanceAmount: "0",
-              latePenaltyAmount: "0",
-            },
-          ],
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const auth = await authorizeSms(SERVICE_ID, mobile);
+      if (!auth?.ok) {
+        throw new Error(
+          (typeof auth?.error === "string" && auth.error) ||
+            "ارسال پیامک تایید ناموفق بود.",
+        );
+      }
+      setSmsTrackId(String(auth.result?.trackId || auth.result?.smsTrackId || ""));
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام ضمانت‌های فرد. لطفاً مجدداً تلاش کنید."
-      );
+      setStep(2);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در ارسال کد تایید پیامکی.";
+      setGeneralError(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOtpComplete = async (code: string) => {
+    if (code.length < 4) return;
+    setGeneralError("");
+    setOtpError("");
+    setLoading(true);
+    try {
+      const verified = await verifySms({
+        serviceId: SERVICE_ID,
+        mobile,
+        otp: code,
+        trackId: smsTrackId || undefined,
+        nid,
+        nationalCode: nid,
+      });
+      if (!verified?.ok) {
+        setOtpError(
+          (typeof verified?.error === "string" && verified.error) ||
+            "کد تایید اشتباه است.",
+        );
+        setOtpKey((k) => k + 1);
+        return;
+      }
+      void rememberPersonNationalCode(nid, { contextMobile: mobile });
+
+      const smsAccessToken =
+        (typeof verified.accessToken === "string" && verified.accessToken) ||
+        (typeof verified.result?.accessToken === "string" &&
+          verified.result.accessToken) ||
+        undefined;
+
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/credit/v2/clients/{clientId}/users/{nid}/sms/guarantyInquiry",
+        pathParams: { nid: String(nid) },
+        serviceId: SERVICE_ID,
+        scope: "credit:sms-guaranty-inquiry:get",
+        accessToken: smsAccessToken,
+      });
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult(payload as GuarantyInquiryResult);
+      setShowFormErrors(false);
+      setStep(1);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام ضمانت‌های فرد. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }
   };
 
   const resetForm = () => {
+    setStep(1);
     setNid("");
+    setMobile("");
+    setSmsTrackId("");
+    setOtpError("");
+    setOtpKey(0);
     setResult(null);
     setTrackId("");
     setShowFormErrors(false);
@@ -172,10 +216,10 @@ export default function GuarantyInquiryFlow() {
         )}
 
         {/* فرم ورودی */}
-        {!result && (
+        {!result && step === 1 && (
           <div className="animate-in slide-in-from-right-4 fade-in duration-300">
             <p className="text-xs text-silver leading-6 mb-6 text-right px-1">
-              کد ملی ۱۰ رقمی ضامن را وارد کنید تا فهرست تمام تسهیلاتی که به عنوان ضامن در آن‌ها ثبت شده (شامل مشخصات وام‌گیرنده، مانده بدهی و شعبه بانک) نمایش داده شود.
+              کد ملی ضامن و شماره موبایل مالک همان کد ملی را وارد کنید تا کد تایید پیامکی ارسال شود.
             </p>
 
             <NationalCodeInput
@@ -183,12 +227,50 @@ export default function GuarantyInquiryFlow() {
               onChange={setNid}
               showErrors={showFormErrors}
             />
+            <MobileInput
+              value={mobile}
+              onChange={setMobile}
+              showErrors={showFormErrors}
+            />
 
             <div className="mt-6">
-              <VamButton loading={loading} onClick={handleInquiry}>
-                استعلام ضمانت‌ها
+              <VamButton loading={loading} onClick={handleSendOtp}>
+                دریافت کد تایید و ادامه
               </VamButton>
             </div>
+          </div>
+        )}
+
+        {!result && step === 2 && (
+          <div className="surface rounded-[28px] border border-line/10 p-5 space-y-4 animate-in fade-in">
+            <div className="rounded-2xl border border-brand/20 bg-brand/5 p-3.5 text-center">
+              <div className="text-xs font-extrabold text-brand">
+                کد تایید به {fa(mobile)} ارسال شد
+              </div>
+              <p className="mt-1 text-[11px] text-silver">
+                کد تایید را وارد کنید تا استعلام ضمانت‌ها انجام شود.
+              </p>
+            </div>
+
+            <OtpInput
+              key={otpKey}
+              length={5}
+              onComplete={handleOtpComplete}
+              loading={loading}
+              error={otpError || undefined}
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                setStep(1);
+                setOtpError("");
+                setGeneralError("");
+              }}
+              className="w-full py-1.5 text-center text-xs font-bold text-silver hover:text-brand"
+            >
+              بازگشت و ویرایش اطلاعات
+            </button>
           </div>
         )}
 

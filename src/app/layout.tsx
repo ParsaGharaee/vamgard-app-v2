@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Vazirmatn } from "next/font/google";
+import { AppProviders } from "@/src/components/auth/AppProviders";
 import "./globals.css";
 
 const vazir = Vazirmatn({
@@ -37,9 +38,8 @@ export default function RootLayout({
       <body
         className={`${vazir.variable} font-sans min-h-screen bg-background text-ink`}
       >
-        {/* max-w-[430px] */}
-        <div className="mx-auto min-h-screen w-full max-w-[430px]   overflow-x-hidden sm:shadow-[0_0_60px_rgba(8,123,255,0.16)]">
-          {children}
+        <div className="mx-auto min-h-screen w-full max-w-[430px] overflow-x-hidden sm:shadow-[0_0_60px_rgba(8,123,255,0.16)]">
+          <AppProviders>{children}</AppProviders>
         </div>
       </body>
     </html>

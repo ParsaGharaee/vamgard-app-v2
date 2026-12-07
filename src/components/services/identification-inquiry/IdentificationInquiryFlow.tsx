@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   UserCheck,
@@ -19,6 +19,7 @@ import {
   isValidBirthDate,
 } from "../shared/inputs/BirthDateInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface IdentificationResult {
   firstName: string;
@@ -28,7 +29,7 @@ interface IdentificationResult {
   deathStatus: string;
   nationalId: string;
   gender: string;
-  identityNo: number;
+  identityNo: number | string;
   identitySeri: string;
   identitySerial: string;
   officeName: string;
@@ -45,6 +46,9 @@ const formatCompactJalali = (raw?: string) => {
   }
   return fa(raw);
 };
+
+const pick = <T,>(...values: T[]): T | undefined =>
+  values.find((v) => v !== undefined && v !== null && String(v).trim() !== "");
 
 export default function IdentificationInquiryFlow() {
   const [loading, setLoading] = useState(false);
@@ -66,38 +70,72 @@ export default function IdentificationInquiryFlow() {
 
     setLoading(true);
     try {
-      // GET /kyc/v2/clients/{clientId}/identificationInquiry?nationalCode=${nationalCode}&birthDate=${encodeURIComponent(birthDate)}
-      await new Promise((r) => setTimeout(r, 1500));
+      const callInquiry = (query: Record<string, string>) =>
+        inquireRaw({
+          method: "GET",
+          path: "/kyc/v2/clients/{clientId}/identificationInquiry",
+          query,
+        });
 
-      const mockResponse = {
-        responseCode: "FN-KCST-20003000000",
-        trackId: "identification_inquiry_trackId",
-        result: {
-          firstName: "محمد",
-          lastName: "اکبری",
-          birthDate: "13730125",
-          fatherName: "امید",
-          deathStatus: "زنده ",
-          nationalId: nationalCode,
-          gender: "مرد",
-          identityNo: 0,
-          identitySeri: "د77",
-          identitySerial: "123456",
-          officeName: "تهران - تهران",
-          officeCode: "333",
-          trackingCode: null,
-          operationStatus: null,
-        },
-        status: "DONE",
+      let live = await callInquiry({
+        nationalCode: String(nationalCode),
+        birthDate: String(birthDate),
+      });
+
+      if (!live.ok) {
+        live = await callInquiry({
+          nationalCode: String(nationalCode),
+          birthdate: String(birthDate),
+        });
+      }
+
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      const normalized: IdentificationResult = {
+        firstName: String(pick(payload.firstName, payload.name) || "—"),
+        lastName: String(pick(payload.lastName, payload.familyName) || "—"),
+        birthDate: String(pick(payload.birthDate, payload.birthdate) || birthDate),
+        fatherName: String(pick(payload.fatherName, payload.father) || "—"),
+        deathStatus: String(pick(payload.deathStatus, payload.status) || "نامشخص"),
+        nationalId: String(pick(payload.nationalId, payload.nationalCode, nationalCode) || nationalCode),
+        gender: String(pick(payload.gender, payload.sex) || "—"),
+        identityNo: String(
+          pick(
+            payload.identityNo,
+            payload.identityNumber,
+            payload.shenasnameNo,
+            payload.shenasnameNumber,
+          ) || "—",
+        ),
+        identitySeri: String(
+          pick(payload.identitySeri, payload.identitySeries, payload.seri) || "—",
+        ),
+        identitySerial: String(
+          pick(payload.identitySerial, payload.serial, payload.shenasnameSerial) || "—",
+        ),
+        officeName: String(
+          pick(payload.officeName, payload.issueOfficeName, payload.cityName) || "—",
+        ),
+        officeCode: String(
+          pick(payload.officeCode, payload.issueOfficeCode, payload.cityCode) || "—",
+        ),
+        trackingCode: pick(payload.trackingCode, payload.referenceNumber, null) ?? null,
+        operationStatus: pick(payload.operationStatus, payload.message, null) ?? null,
       };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult(normalized);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام اطلاعات هویتی. لطفاً مجدداً تلاش کنید."
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام اطلاعات هویتی. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }

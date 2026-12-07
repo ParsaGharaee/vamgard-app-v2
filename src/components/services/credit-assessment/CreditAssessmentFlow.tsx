@@ -30,22 +30,41 @@ import { useServiceActionGate } from "@/src/components/pay/useServiceActionGate"
 import { CreditGauge } from "@/src/components/credit/CreditGauge";
 import { fa } from "@/src/lib/format";
 import { gradeFromScore, loadSession, saveSession } from "@/src/lib/session";
+import { rememberPersonNationalCode } from "@/src/lib/profileIdentity";
 import { addCreditHistory, addServiceHistory } from "@/src/lib/historyStore";
+import { authorizeSms, inquireRaw, inquireService, verifySms } from "@/src/lib/finnotech/api-client";
+import { mapFinnotechError } from "@/src/lib/finnotech/errors";
+import { openCreditReportPdf } from "@/src/lib/creditReportHtml";
+import { useLiveServicePrice } from "@/src/lib/useLiveServicePrice";
+
+/**
+ * Finnotech special credit report (docs):
+ * 1) SMS authorize with ONLY submit scope (multi-scope → «اسکوپ‌های درخواستی پشتیبانی نمی‌شوند»)
+ * 2) POST /assessmentSubmit/json → assessmentId
+ * 3) Poll via CC /ccAssessmentInquiry (no second OTP; inquiry SMS scope is separate)
+ * 4) VamGard HTML/PDF from JSON
+ */
+const FINNOTECH_SUBMIT_JSON =
+  "credit-v2-clients-client-id-assessment-submit-json-post-submit-post";
+const FINNOTECH_CC_INQUIRY =
+  "credit-v2-clients-client-id-cc-assessment-inquiry-get";
+/** Single scope only — Finnotech rejects combined SMS scopes on this client. */
+const CREDIT_ASSESSMENT_SMS_SCOPES = "credit:assessment-submit-json:post";
+const MAX_POLL_ATTEMPTS = 40;
 
 type Step = 1 | 2 | 3 | 4;
 type OutputType = "json" | "pdf";
 type AssessmentLevel = "base" | "standard" | "advance";
 
-const PRICE_TOMAN = 50_000;
-const VALID_CREDIT_OTP = "12345";
-
 interface CreditReportData {
   user?: {
+    name?: string;
     fullName?: string;
     nationalCode?: string;
   };
   creditScore?: {
-    score?: number;
+    score?: number | string;
+    risk?: string;
     riskGrade?: string;
     description?: string;
   };
@@ -59,6 +78,28 @@ interface CreditReportData {
   guaranteeTotalAmount?: string;
   guaranteeDebtTotalAmount?: string;
   guaranteePastExpiredTotalAmount?: string;
+  facilityList?: Array<{
+    bankName?: string;
+    amountOrginal?: string;
+    FacilityAmountOrginal?: string;
+    debtorTotalAmount?: string;
+    FacilityDebtorTotalAmount?: string;
+    pastExpiredAmount?: string;
+    FacilityPastExpiredAmount?: string;
+    deferredAmount?: string;
+    FacilityDeferredAmount?: string;
+    suspiciousAmount?: string;
+    FacilitySuspiciousAmount?: string;
+  }>;
+  guaranteeList?: Array<{
+    bankName?: string;
+    amountOrginal?: string;
+    FacilityAmountOrginal?: string;
+    debtorTotalAmount?: string;
+    FacilityDebtorTotalAmount?: string;
+    pastExpiredAmount?: string;
+    FacilityPastExpiredAmount?: string;
+  }>;
 }
 
 interface AssessmentInquiryResponse {
@@ -112,6 +153,31 @@ const formatRial = (raw?: string | number) => {
   return `${fa(num.toLocaleString("en-US"))} ریال`;
 };
 
+const toNum = (v: unknown): number => {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? n : 0;
+};
+
+const pickNonEmpty = (...vals: Array<string | number | undefined>) =>
+  vals.find((v) => v !== undefined && v !== null && String(v).trim() !== "");
+
+const sumKnown = (
+  rows: Array<unknown>,
+  picker: (row: unknown) => string | number | undefined,
+): number | undefined => {
+  let total = 0;
+  let hasKnown = false;
+  for (const row of rows) {
+    const val = picker(row);
+    if (val === undefined || val === null || String(val).trim() === "") continue;
+    const n = Number(val);
+    if (!Number.isFinite(n)) continue;
+    total += n;
+    hasKnown = true;
+  }
+  return hasKnown ? total : undefined;
+};
+
 export default function CreditAssessmentFlow() {
   const router = useRouter();
   const [step, setStep] = useState<Step>(1);
@@ -123,24 +189,35 @@ export default function CreditAssessmentFlow() {
   // مرحله ۱
   const [nationalCode, setNationalCode] = useState("");
   const [mobileNumber, setMobileNumber] = useState("");
-  const [outputType, setOutputType] = useState<OutputType>("json");
+  // Always the special full JSON assessment → VamGard HTML/PDF report.
+  const outputType: OutputType = "json";
 
-  // مرحله ۲ (OTP ۵ رقمی)
+  // مرحله ۲ — OTP مجوز گزارش اعتباری
   const [otpError, setOtpError] = useState("");
   const [otpKey, setOtpKey] = useState(0);
+  const [finnotechSmsTrackId, setFinnotechSmsTrackId] = useState<string>();
+  const [finnotechSmsToken, setFinnotechSmsToken] = useState<string>();
+  const [reportPayload, setReportPayload] = useState<unknown>(null);
 
   // مرحله ۳ و ۴ (Polling و نتیجه)
   const [assessmentId, setAssessmentId] = useState("");
   const [inquiryData, setInquiryData] =
     useState<AssessmentInquiryResponse | null>(null);
   const [pollAttempt, setPollAttempt] = useState(0);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
 
-  const { runWithGate, GateSheets } = useServiceActionGate(
-    PRICE_TOMAN,
-    "اعتبارسنجی بانکی"
+  const submitServiceId = FINNOTECH_SUBMIT_JSON;
+
+  const priceToman = useLiveServicePrice("credit-assessment");
+
+  const { runWithGate, GateSheets, priceToman: gatedPrice } = useServiceActionGate(
+    priceToman,
+    "اعتبارسنجی بانکی",
+    { serviceKey: "credit-assessment", historyHref: "/services/credit-assessment" }
   );
+  const chargeToman = gatedPrice > 0 ? gatedPrice : priceToman;
 
-  // مرحله ۱: اعتبارسنجی فرم ← گیت لاگین و پرداخت ← رفتن به OTP
+  // مرحله ۱: فرم ← پرداخت ← OTP فینوتک (نه OTP وام‌گرد)
   const handleStep1Submit = () => {
     setGeneralError("");
     setShowFormErrors(true);
@@ -152,185 +229,285 @@ export default function CreditAssessmentFlow() {
     runWithGate(() => {
       setShowFormErrors(false);
       setOtpError("");
-      setStep(2);
+      void (async () => {
+        setLoading(true);
+        try {
+          const auth = await authorizeSms(submitServiceId, mobileNumber, {
+            scopes: CREDIT_ASSESSMENT_SMS_SCOPES,
+          });
+          if (!auth?.ok) {
+            throw new Error(
+              mapFinnotechError({
+                message:
+                  (typeof auth?.error === "string" && auth.error) ||
+                  "ارسال کد تأیید درخواست اعتبارسنجی ناموفق بود.",
+              }),
+            );
+          }
+          setFinnotechSmsTrackId(
+            auth.result?.trackId || auth.result?.smsTrackId || auth.trackId,
+          );
+          setStep(2);
+        } catch (e) {
+          setGeneralError(
+            e instanceof Error ? e.message : "ارسال پیامک تأیید ناموفق بود.",
+          );
+        } finally {
+          setLoading(false);
+        }
+      })();
     });
   };
 
-  // مرحله ۲: تأیید کد ۵ رقمی ← ثبت درخواست گزارش و رفتن به مرحله ۳ (پردازش)
+  // مرحله ۲: تأیید OTP فینوتک ← ثبت درخواست گزارش
   const handleOtpComplete = async (code: string) => {
-    if (code.length < 5) return;
+    if (code.length < 4) return;
     setLoading(true);
     setOtpError("");
-    await new Promise((r) => setTimeout(r, 600));
-
-    if (code !== VALID_CREDIT_OTP) {
-      setLoading(false);
-      setOtpError("کد تأیید ۵ رقمی اشتباه است. لطفاً دوباره وارد کنید.");
-      setOtpKey((k) => k + 1);
-      return;
-    }
 
     try {
-      // POST /credit/v2/clients/{clientId}/assessmentSubmit/${outputType}
-      const mockSubmit = {
-        responseCode: "FN-CTFH-20003800000",
-        assessmentId: "8f3c1a2e-4b90-4d11-9c2a-1a2b3c4d5e6f",
-      };
+      const verified = await verifySms({
+        serviceId: submitServiceId,
+        mobile: mobileNumber,
+        otp: code,
+        trackId: finnotechSmsTrackId,
+        scopes: CREDIT_ASSESSMENT_SMS_SCOPES,
+        nid: nationalCode,
+        nationalCode,
+      });
+      if (!verified?.ok) {
+        setOtpError(
+          mapFinnotechError({
+            message:
+              (typeof verified?.error === "string" && verified.error) ||
+              "کد تأیید درخواست اعتبارسنجی اشتباه است.",
+          }),
+        );
+        setOtpKey((k) => k + 1);
+        setLoading(false);
+        return;
+      }
 
-      setAssessmentId(mockSubmit.assessmentId);
+      const smsToken =
+        (typeof verified.accessToken === "string" && verified.accessToken) ||
+        (typeof verified.result?.accessToken === "string" &&
+          verified.result.accessToken) ||
+        undefined;
+      if (smsToken) setFinnotechSmsToken(smsToken);
+
+      // Bind NID only when this inquiry is for the logged-in account holder.
+      void rememberPersonNationalCode(nationalCode, { contextMobile: mobileNumber });
+
+      const live = await inquireService(
+        submitServiceId,
+        {
+          nationalCode,
+          mobileNumber,
+        },
+        { smsAccessToken: smsToken },
+      );
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string"
+            ? live.error
+            : "ثبت درخواست اعتبارسنجی ناموفق بود.",
+        );
+      }
+      const assessment =
+        (live.result as { assessmentId?: string })?.assessmentId ||
+        String((live.result as { id?: string })?.id || live.trackId || "");
+      if (!assessment) throw new Error("شناسه گزارش از فینوتک دریافت نشد.");
+
+      setAssessmentId(assessment);
       setInquiryData({
-        responseCode: "FN-CTFH-20003900000",
-        assessmentId: mockSubmit.assessmentId,
+        responseCode: String(live.responseCode || ""),
+        assessmentId: assessment,
         status: "IN_PROGRESS",
         stage: "CREATED",
         progress: 15,
       });
       setPollAttempt(0);
       setStep(3);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در ثبت درخواست اعتبارسنجی. از انطباق شماره موبایل و کد ملی (شاهکار) اطمینان حاصل کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در ثبت درخواست اعتبارسنجی. از انطباق شماره موبایل و کد ملی (شاهکار) اطمینان حاصل کنید.",
       );
     } finally {
       setLoading(false);
     }
   };
 
-  // مرحله ۳: استعلام وضعیت گزارش (Inquiry)
+  // مرحله ۳: استعلام وضعیت گزارش از فینوتک (poll تا DONE؛ نبودن data خطا نیست)
   const fetchAssessmentStatus = async (id: string, attempt: number) => {
     setPolling(true);
     setGeneralError("");
     try {
-      // GET /credit/v2/clients/{clientId}/assessmentInquiry?assessmentId=${id}
-      await new Promise((r) => setTimeout(r, 1100));
-
-      let mockRes: AssessmentInquiryResponse;
-      if (attempt === 0) {
-        mockRes = {
-          responseCode: "FN-CTFH-20003900000",
-          assessmentId: id,
-          status: "IN_PROGRESS",
-          stage: "SCORE_POLL",
-          level: "advance",
-          progress: 65,
-        };
-      } else {
-        const session = loadSession();
-        const prevScore =
-          typeof session.creditScore === "number" ? session.creditScore : 720;
-        const score = Math.min(
-          870,
-          prevScore + (typeof session.creditScore === "number" ? 20 : 25)
-        );
-        const grade = gradeFromScore(score);
-
-        mockRes =
-          outputType === "pdf"
-            ? {
-                responseCode: "FN-CTFH-20003900000",
-                assessmentId: id,
-                status: "DONE",
-                level: "advance",
-                outputType: "pdf",
-                fileName: `FinnotechAssessmentReport-${nationalCode}.pdf`,
-                contentBase64: "",
-              }
-            : {
-                responseCode: "FN-CTFH-20003900000",
-                trackId: "billingInquiry876543",
-                assessmentId: id,
-                status: "DONE",
-                level: "advance",
-                outputType: "json",
-                data: {
-                  user: {
-                    fullName: session.name || "کاربر وام‌گرد",
-                    nationalCode,
-                  },
-                  creditScore: {
-                    score,
-                    riskGrade: grade,
-                    description: "رتبه اعتباری بسیار خوب (ریسک پایین)",
-                  },
-                  positiveSignalList: [
-                    { title: "عدم وجود چک برگشتی فعال" },
-                    { title: "خوش‌حسابی در بازپرداخت اقساط ۱۲ ماه اخیر" },
-                  ],
-                  attentionSignalList: [
-                    { title: "تعداد استعلام‌های اعتباری اخیر بالاتر از میانگین" },
-                  ],
-                  facilityTotalAmount: "1500000000",
-                  facilityDebtTotalAmount: "420000000",
-                  facilityPastExpiredTotalAmount: "0",
-                  facilityDeferredTotalAmount: "0",
-                  facilitySuspiciousTotalAmount: "0",
-                  guaranteeTotalAmount: "500000000",
-                  guaranteeDebtTotalAmount: "180000000",
-                  guaranteePastExpiredTotalAmount: "0",
-                },
-              };
-
-        // ذخیره دائمی امتیاز و تاریخچه در پروفایل
-        saveSession({
-          ...session,
-          loggedIn: true,
-          nationalCode: session.nationalCode || nationalCode,
-          creditScore: score,
-          creditGrade: grade,
+      // SMS token only has submit scope → poll with CC inquiry (no second OTP).
+      let live = await inquireService(FINNOTECH_CC_INQUIRY, {
+        assessmentId: String(id),
+      });
+      if (!live.ok) {
+        const raw = await inquireRaw({
+          method: "GET",
+          path: "/credit/v2/clients/{clientId}/ccAssessmentInquiry",
+          query: { assessmentId: String(id) },
+          serviceId: FINNOTECH_CC_INQUIRY,
+          scope: "credit:cc-assessment-inquiry:get",
         });
-
-        addCreditHistory({
-          score,
-          grade,
-          riskLabel: score >= 680 ? "بسیار کم‌ریسک" : "کم‌ریسک",
-          facilitiesCount: 1,
-          bouncedCheques: 0,
-        });
-
-        addServiceHistory({
-          serviceId: "credit-assessment",
-          title: "اعتبارسنجی بانکی",
-          href: "/services/credit-assessment",
-          amountToman: PRICE_TOMAN,
-          summary: `رتبه ${grade} · امتیاز ${fa(score)}`,
-          rows: [
-            { label: "کد ملی", value: fa(nationalCode) },
-            { label: "شماره موبایل", value: fa(mobileNumber) },
-            { label: "امتیاز اعتباری", value: `${fa(score)} از ۹۰۰` },
-            { label: "رتبه اعتباری", value: grade },
-          ],
-        });
+        if (!raw.ok) {
+          throw new Error(
+            typeof live.error === "string"
+              ? live.error
+              : typeof raw.error === "string"
+                ? raw.error
+                : "خطا در استعلام وضعیت گزارش",
+          );
+        }
+        live = raw;
       }
+
+      const payload = (live.result || {}) as AssessmentInquiryResponse & {
+        result?: AssessmentInquiryResponse;
+      };
+      // Nested result shapes vary; prefer inner assessment status when present.
+      const inner =
+        payload.result && typeof payload.result === "object"
+          ? payload.result
+          : payload;
+      const rawStatus = String(
+        inner.status || payload.status || "IN_PROGRESS",
+      ).toUpperCase();
+      const status: AssessmentInquiryResponse["status"] =
+        rawStatus === "DONE" || rawStatus === "FAILED"
+          ? (rawStatus as "DONE" | "FAILED")
+          : "IN_PROGRESS";
+      // While IN_PROGRESS, missing report body is expected (Finnotech docs).
+      const reportData =
+        (inner.data as CreditReportData | undefined) ||
+        (payload.data as CreditReportData | undefined) ||
+        (status === "DONE" &&
+        inner &&
+        !(inner as { data?: unknown }).data &&
+        ((inner as CreditReportData).creditScore ||
+          (inner as CreditReportData).user)
+          ? (inner as CreditReportData)
+          : undefined);
+
+      const mockRes: AssessmentInquiryResponse = {
+        responseCode: String(live.responseCode || payload.responseCode || ""),
+        trackId: live.trackId || inner.trackId || payload.trackId,
+        assessmentId: String(inner.assessmentId || payload.assessmentId || id),
+        status,
+        stage: inner.stage || payload.stage,
+        progress:
+          typeof inner.progress === "number"
+            ? inner.progress
+            : typeof payload.progress === "number"
+              ? payload.progress
+              : status === "DONE"
+                ? 100
+                : Math.min(90, 15 + attempt * 2),
+        level: inner.level || payload.level || "advance",
+        outputType: inner.outputType || payload.outputType || outputType,
+        data: reportData,
+        fileName: inner.fileName || payload.fileName,
+        contentBase64: inner.contentBase64 || payload.contentBase64,
+      };
 
       setInquiryData(mockRes);
       if (mockRes.status === "DONE") {
+        const fullPayload = {
+          assessmentId: mockRes.assessmentId || id,
+          ...(typeof live.result === "object" && live.result
+            ? (live.result as object)
+            : {}),
+          data: mockRes.data,
+        };
+        setReportPayload(fullPayload);
+        const score = Number(mockRes.data?.creditScore?.score || 0);
+        const grade =
+          mockRes.data?.creditScore?.risk ||
+          mockRes.data?.creditScore?.riskGrade ||
+          (score ? gradeFromScore(score) : undefined);
+        const session = loadSession();
+        if (score) {
+          void rememberPersonNationalCode(nationalCode, {
+            contextMobile: mobileNumber,
+          });
+          saveSession({
+            ...loadSession(),
+            // Keep auth state as-is; credit score alone must not mark someone logged-in.
+            loggedIn: Boolean(session.loggedIn && session.sessionToken),
+            creditScore: score,
+            creditGrade: grade,
+          });
+          addCreditHistory({
+            score,
+            grade: grade || gradeFromScore(score),
+            riskLabel: score >= 680 ? "بسیار کم‌ریسک" : "کم‌ریسک",
+            facilitiesCount: 1,
+            bouncedCheques: 0,
+          });
+          addServiceHistory({
+            serviceId: "credit-assessment",
+            title: "اعتبارسنجی بانکی",
+            href: "/services/credit-assessment",
+            amountToman: chargeToman,
+            summary: `رتبه ${grade || "—"} · امتیاز ${fa(score)}`,
+            rows: [
+              { label: "کد ملی", value: fa(nationalCode) },
+              { label: "شماره موبایل", value: fa(mobileNumber) },
+              { label: "امتیاز اعتباری", value: `${fa(score)} از ۹۰۰` },
+              { label: "رتبه اعتباری", value: grade || "—" },
+            ],
+          });
+        }
         setStep(4);
+        // Do not auto-open here: async poll is not a user gesture → popup
+        // blockers / Chrome omnibox can turn blob: into a Google search.
       } else if (mockRes.status === "FAILED") {
         setGeneralError(
-          "تهیه گزارش اعتباری با خطا مواجه شد. لطفاً مجدداً تلاش کنید."
+          "تهیه گزارش اعتباری با خطا مواجه شد. لطفاً مجدداً تلاش کنید.",
+        );
+      } else if (attempt >= MAX_POLL_ATTEMPTS) {
+        setGeneralError(
+          "آماده‌سازی گزارش بیش از حد طول کشید. کمی بعد «بررسی دستی وضعیت» را بزنید.",
         );
       }
-    } catch {
-      setGeneralError("خطا در دریافت وضعیت گزارش اعتباری.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در دریافت وضعیت گزارش اعتباری.",
+      );
     } finally {
       setPolling(false);
     }
   };
 
-  // Polling خودکار در مرحله ۳
+  // Polling خودکار در مرحله ۳ — فاصله معقول + سقف تلاش (مستند فینوتک)
   useEffect(() => {
     if (step !== 3 || !assessmentId) return;
+    if (pollAttempt >= MAX_POLL_ATTEMPTS) return;
+    if (inquiryData?.status === "DONE" || inquiryData?.status === "FAILED")
+      return;
     const timer = setTimeout(() => {
       const nextAttempt = pollAttempt + 1;
       setPollAttempt(nextAttempt);
-      fetchAssessmentStatus(assessmentId, pollAttempt);
-    }, 2200);
+      void fetchAssessmentStatus(assessmentId, nextAttempt);
+    }, 2500);
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, assessmentId, pollAttempt]);
+  }, [step, assessmentId, pollAttempt, inquiryData?.status]);
 
   const handleDownloadPdf = () => {
+    if (reportPayload || inquiryData?.data) {
+      openCreditReportPdf(
+        reportPayload || { assessmentId, data: inquiryData?.data },
+      );
+      return;
+    }
     if (!inquiryData?.contentBase64) return;
     const raw = inquiryData.contentBase64.startsWith("data:application/pdf")
       ? inquiryData.contentBase64
@@ -351,6 +528,7 @@ export default function CreditAssessmentFlow() {
     setAssessmentId("");
     setInquiryData(null);
     setPollAttempt(0);
+    setShowMoreDetails(false);
     setShowFormErrors(false);
     setGeneralError("");
     setOtpError("");
@@ -364,6 +542,52 @@ export default function CreditAssessmentFlow() {
         : step === 3
           ? "calc(66.66% - 32px)"
           : "calc(100% - 48px)";
+
+  type FacilityRow = NonNullable<CreditReportData["facilityList"]>[number];
+  type GuaranteeRow = NonNullable<CreditReportData["guaranteeList"]>[number];
+  const facilities = inquiryData?.data?.facilityList || [];
+  const guarantees = inquiryData?.data?.guaranteeList || [];
+  const fallbackFacilityTotal = sumKnown(
+    facilities,
+    (f) => (f as FacilityRow).FacilityAmountOrginal ?? (f as FacilityRow).amountOrginal,
+  );
+  const fallbackFacilityDebt = sumKnown(
+    facilities,
+    (f) =>
+      (f as FacilityRow).FacilityDebtorTotalAmount ?? (f as FacilityRow).debtorTotalAmount,
+  );
+  const fallbackFacilityPast = sumKnown(
+    facilities,
+    (f) =>
+      (f as FacilityRow).FacilityPastExpiredAmount ?? (f as FacilityRow).pastExpiredAmount,
+  );
+  const fallbackFacilityDeferred = sumKnown(
+    facilities,
+    (f) =>
+      (f as FacilityRow).FacilityDeferredAmount ?? (f as FacilityRow).deferredAmount,
+  );
+  const fallbackFacilitySuspicious = sumKnown(
+    facilities,
+    (f) =>
+      (f as FacilityRow).FacilitySuspiciousAmount ?? (f as FacilityRow).suspiciousAmount,
+  );
+  const fallbackGuaranteeTotal = sumKnown(
+    guarantees,
+    (g) =>
+      (g as GuaranteeRow).FacilityAmountOrginal ?? (g as GuaranteeRow).amountOrginal,
+  );
+  const fallbackGuaranteeDebt = sumKnown(
+    guarantees,
+    (g) =>
+      (g as GuaranteeRow).FacilityDebtorTotalAmount ??
+      (g as GuaranteeRow).debtorTotalAmount,
+  );
+  const fallbackGuaranteePast = sumKnown(
+    guarantees,
+    (g) =>
+      (g as GuaranteeRow).FacilityPastExpiredAmount ??
+      (g as GuaranteeRow).pastExpiredAmount,
+  );
 
   return (
     <div className="bg-bg min-h-screen text-ink pb-10">
@@ -427,7 +651,7 @@ export default function CreditAssessmentFlow() {
         {step === 1 && (
           <div className="animate-in slide-in-from-right-4 fade-in duration-300">
             <p className="text-xs text-silver leading-6 mb-4 text-right px-1">
-              کد ملی و شماره موبایل متعلق به خود شخص را وارد کنید تا گزارش اعتبارسنجی بانکی با بالاترین سطح مجاز تهیه شود.
+              کد ملی و شماره موبایلی را وارد کنید که به نام یک نفر باشد (شاهکار). در غیر این صورت کد تأیید رد می‌شود.
             </p>
 
             <FillFromProfileButton
@@ -449,48 +673,15 @@ export default function CreditAssessmentFlow() {
               showErrors={showFormErrors}
             />
 
-            {/* انتخاب فرمت خروجی */}
-            <div className="mb-5">
-              <label className="block text-xs font-extrabold text-silver mb-2 pr-1">
-                نوع خروجی گزارش
-              </label>
-              <div className="grid grid-cols-2 gap-2 surface p-1.5 rounded-2xl border border-line/5">
-                <button
-                  type="button"
-                  onClick={() => setOutputType("json")}
-                  className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-extrabold transition-all ${
-                    outputType === "json"
-                      ? "bg-brand text-white shadow-sm"
-                      : "text-silver hover:text-ink"
-                  }`}
-                >
-                  <FileSpreadsheet size={15} />
-                  <span>نمایش در برنامه</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOutputType("pdf")}
-                  className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-extrabold transition-all ${
-                    outputType === "pdf"
-                      ? "bg-brand text-white shadow-sm"
-                      : "text-silver hover:text-ink"
-                  }`}
-                >
-                  <FileText size={15} />
-                  <span>فایل PDF</span>
-                </button>
-              </div>
-            </div>
-
             <div className="surface rounded-2xl p-3.5 mb-4 border border-line/5 flex items-start gap-2.5 text-[11px] text-silver leading-5">
               <Info size={16} className="text-brand shrink-0 mt-0.5" />
               <span>
-                پیش از ثبت درخواست، انطباق کد ملی و شماره موبایل (شاهکار) بررسی می‌شود.
+                یک درخواست گزارش اعتباری کامل ثبت می‌شود (نه استعلام‌های دانه‌دانه). خروجی PDF با سربرگ وام‌گرد آماده می‌شود.
               </span>
             </div>
 
             <ServicePriceBar
-              priceToman={PRICE_TOMAN}
+              priceToman={chargeToman}
               serviceTitle="اعتبارسنجی بانکی"
             />
 
@@ -506,11 +697,10 @@ export default function CreditAssessmentFlow() {
             <div className="rounded-2xl border border-brand/20 bg-brand/5 p-3.5 text-center">
               <div className="flex items-center justify-center gap-1.5 text-xs font-extrabold text-brand">
                 <ShieldCheck size={16} />
-                <span>کد تأیید ۵ رقمی به {fa(mobileNumber)} ارسال شد</span>
+                <span>کد تأیید درخواست اعتبارسنجی به {fa(mobileNumber)} ارسال شد</span>
               </div>
               <p className="mt-1 text-[11px] text-silver">
-                کد تست اعتبارسنجی:{" "}
-                <span className="font-black text-ink">{fa(VALID_CREDIT_OTP)}</span>
+                کد تأیید درخواست اعتبارسنجی را وارد کنید.
               </p>
             </div>
 
@@ -558,9 +748,7 @@ export default function CreditAssessmentFlow() {
               <div className="rounded-2xl bg-amber-500/5 border border-amber-500/15 p-4 mb-4">
                 <div className="flex items-center justify-between text-xs mb-2">
                   <span className="font-extrabold text-ink">
-                    {inquiryData?.stage
-                      ? STAGE_LABELS[inquiryData.stage] ?? inquiryData.stage
-                      : "در حال پردازش اطلاعات..."}
+                    تهیه گزارش اعتباری کامل
                   </span>
                   <span className="font-black text-amber-500">
                     {fa(inquiryData?.progress ?? 15)}٪
@@ -575,7 +763,7 @@ export default function CreditAssessmentFlow() {
                   />
                 </div>
                 <p className="text-[11px] text-silver mt-3 leading-5">
-                  وضعیت گزارش به‌صورت خودکار بررسی می‌شود. لطفاً چند لحظه صبر کنید.
+                  یک درخواست واحد در حال آماده‌سازی است؛ استعلام‌ها دانه‌دانه اجرا نمی‌شوند. چند لحظه صبر کنید.
                 </p>
               </div>
 
@@ -647,12 +835,16 @@ export default function CreditAssessmentFlow() {
             ) : (
               <>
                 {/* کیلومترشمار سینک‌شده با امتیاز واقعی */}
-                {inquiryData.data?.creditScore?.score !== undefined && (
+                {inquiryData.data?.creditScore?.score !== undefined &&
+                  inquiryData.data?.creditScore?.score !== "" && (
                   <div className="-mx-4">
                     <CreditGauge
                       filled
-                      score={inquiryData.data.creditScore.score}
-                      grade={inquiryData.data.creditScore.riskGrade}
+                      score={Number(inquiryData.data.creditScore.score) || 0}
+                      grade={
+                        inquiryData.data.creditScore.risk ||
+                        inquiryData.data.creditScore.riskGrade
+                      }
                     />
                   </div>
                 )}
@@ -670,18 +862,33 @@ export default function CreditAssessmentFlow() {
                     )}
                   </div>
 
-                  {inquiryData.data?.user?.fullName && (
+                  {(inquiryData.data?.user?.name ||
+                    inquiryData.data?.user?.fullName) && (
                     <InfoRow
                       label="نام و نام خانوادگی"
-                      value={inquiryData.data.user.fullName}
+                      value={
+                        inquiryData.data.user.name ||
+                        inquiryData.data.user.fullName ||
+                        ""
+                      }
                     />
                   )}
                   <InfoRow label="کد ملی" value={fa(nationalCode)} />
                   <InfoRow label="شماره موبایل" value={fa(mobileNumber)} />
                 </div>
 
+                <button
+                  type="button"
+                  onClick={() => setShowMoreDetails((v) => !v)}
+                  className="w-full rounded-2xl border border-line/15 bg-tile/35 px-4 py-3 text-xs font-extrabold text-brand active:scale-[0.99] transition-transform"
+                >
+                  {showMoreDetails
+                    ? "پنهان‌کردن توضیحات بیشتر"
+                    : "نمایش توضیحات بیشتر"}
+                </button>
+
                 {/* خلاصه تسهیلات */}
-                {inquiryData.data && (
+                {showMoreDetails && inquiryData.data && (
                   <div className="surface p-5 rounded-[28px] border border-line/5 shadow-sm">
                     <div className="flex items-center gap-2 text-[15px] font-extrabold mb-3">
                       <Landmark size={18} className="text-brand" />
@@ -689,35 +896,125 @@ export default function CreditAssessmentFlow() {
                     </div>
                     <InfoRow
                       label="مجموع کل تسهیلات"
-                      value={formatRial(inquiryData.data.facilityTotalAmount)}
+                      value={formatRial(
+                        pickNonEmpty(
+                          inquiryData.data.facilityTotalAmount,
+                          fallbackFacilityTotal,
+                        ),
+                      )}
                     />
                     <InfoRow
                       label="مانده بدهی کل"
-                      value={formatRial(inquiryData.data.facilityDebtTotalAmount)}
+                      value={formatRial(
+                        pickNonEmpty(
+                          inquiryData.data.facilityDebtTotalAmount,
+                          fallbackFacilityDebt,
+                        ),
+                      )}
+                    />
+                    <InfoRow
+                      label="پرداخت‌شده تقریبی اصل تسهیلات"
+                      value={formatRial(
+                        fallbackFacilityTotal !== undefined &&
+                          fallbackFacilityDebt !== undefined
+                          ? Math.max(0, fallbackFacilityTotal - fallbackFacilityDebt)
+                          : undefined,
+                      )}
                     />
                     <InfoRow
                       label="مانده سررسید گذشته"
                       value={formatRial(
-                        inquiryData.data.facilityPastExpiredTotalAmount
+                        pickNonEmpty(
+                          inquiryData.data.facilityPastExpiredTotalAmount,
+                          fallbackFacilityPast,
+                        ),
                       )}
                     />
                     <InfoRow
                       label="مانده معوق"
                       value={formatRial(
-                        inquiryData.data.facilityDeferredTotalAmount
+                        pickNonEmpty(
+                          inquiryData.data.facilityDeferredTotalAmount,
+                          fallbackFacilityDeferred,
+                        ),
                       )}
                     />
                     <InfoRow
                       label="مانده مشکوک‌الوصول"
                       value={formatRial(
-                        inquiryData.data.facilitySuspiciousTotalAmount
+                        pickNonEmpty(
+                          inquiryData.data.facilitySuspiciousTotalAmount,
+                          fallbackFacilitySuspicious,
+                        ),
                       )}
                     />
                   </div>
                 )}
 
+                {/* جزئیات تسهیلات به تفکیک بانک */}
+                {showMoreDetails && facilities.length > 0 && (
+                  <div className="surface p-5 rounded-[28px] border border-line/5 shadow-sm">
+                    <div className="flex items-center gap-2 text-[15px] font-extrabold mb-3">
+                      <Landmark size={18} className="text-brand" />
+                      <span>جزئیات مانده و معوقه (به تفکیک بانک)</span>
+                    </div>
+                    <div className="space-y-2">
+                      {facilities.map((f, idx) => (
+                        <div
+                          key={`fac-bank-${idx}`}
+                          className="rounded-2xl border border-line/10 bg-tile/35 p-3"
+                        >
+                          <div className="mb-2 text-xs font-extrabold text-brand">
+                            {f.bankName || "بانک نامشخص"}
+                          </div>
+                          <div className="grid grid-cols-1 gap-1.5 text-[11px] text-silver">
+                            <InfoRow
+                              label="مانده بدهی"
+                              value={formatRial(
+                                pickNonEmpty(
+                                  f.FacilityDebtorTotalAmount,
+                                  f.debtorTotalAmount,
+                                ),
+                              )}
+                            />
+                            <InfoRow
+                              label="سررسید گذشته"
+                              value={formatRial(
+                                pickNonEmpty(
+                                  f.FacilityPastExpiredAmount,
+                                  f.pastExpiredAmount,
+                                ),
+                              )}
+                            />
+                            <InfoRow
+                              label="معوق"
+                              value={formatRial(
+                                pickNonEmpty(
+                                  f.FacilityDeferredAmount,
+                                  f.deferredAmount,
+                                ),
+                              )}
+                            />
+                            <InfoRow
+                              label="مشکوک‌الوصول"
+                              value={formatRial(
+                                pickNonEmpty(
+                                  f.FacilitySuspiciousAmount,
+                                  f.suspiciousAmount,
+                                ),
+                              )}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* خلاصه ضمانت‌ها */}
-                {inquiryData.data?.guaranteeTotalAmount !== undefined && (
+                {showMoreDetails &&
+                  (inquiryData.data?.guaranteeTotalAmount !== undefined ||
+                  guarantees.length > 0) && (
                   <div className="surface p-5 rounded-[28px] border border-line/5 shadow-sm">
                     <div className="flex items-center gap-2 text-[15px] font-extrabold mb-3">
                       <TrendingUp size={18} className="text-brand" />
@@ -725,25 +1022,37 @@ export default function CreditAssessmentFlow() {
                     </div>
                     <InfoRow
                       label="مجموع مبلغ ضمانت‌ها"
-                      value={formatRial(inquiryData.data.guaranteeTotalAmount)}
+                      value={formatRial(
+                        pickNonEmpty(
+                          inquiryData.data?.guaranteeTotalAmount,
+                          fallbackGuaranteeTotal,
+                        ),
+                      )}
                     />
                     <InfoRow
                       label="مانده بدهی ضمانت‌ها"
                       value={formatRial(
-                        inquiryData.data.guaranteeDebtTotalAmount
+                        pickNonEmpty(
+                          inquiryData.data?.guaranteeDebtTotalAmount,
+                          fallbackGuaranteeDebt,
+                        ),
                       )}
                     />
                     <InfoRow
                       label="سررسید گذشته ضمانت‌ها"
                       value={formatRial(
-                        inquiryData.data.guaranteePastExpiredTotalAmount
+                        pickNonEmpty(
+                          inquiryData.data?.guaranteePastExpiredTotalAmount,
+                          fallbackGuaranteePast,
+                        ),
                       )}
                     />
                   </div>
                 )}
 
                 {/* سیگنال‌های مثبت و هشدارها */}
-                {((inquiryData.data?.positiveSignalList?.length ?? 0) > 0 ||
+                {showMoreDetails &&
+                  ((inquiryData.data?.positiveSignalList?.length ?? 0) > 0 ||
                   (inquiryData.data?.attentionSignalList?.length ?? 0) > 0) && (
                   <div className="surface p-5 rounded-[28px] border border-line/5 shadow-sm space-y-3">
                     {inquiryData.data?.positiveSignalList?.map((sig, idx) => (
@@ -768,6 +1077,22 @@ export default function CreditAssessmentFlow() {
                   </div>
                 )}
 
+                <VamButton
+                  onClick={() =>
+                    openCreditReportPdf(
+                      reportPayload || {
+                        assessmentId,
+                        data: inquiryData?.data,
+                      },
+                    )
+                  }
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Download size={16} />
+                    <span>دانلود / چاپ گزارش کامل (PDF)</span>
+                  </span>
+                </VamButton>
+
                 <ResultExport
                   title="گزارش اعتبارسنجی بانکی"
                   fileName={`credit-report-${nationalCode}`}
@@ -780,7 +1105,10 @@ export default function CreditAssessmentFlow() {
                     },
                     {
                       label: "رتبه اعتباری",
-                      value: inquiryData.data?.creditScore?.riskGrade || "—",
+                      value:
+                        inquiryData.data?.creditScore?.risk ||
+                        inquiryData.data?.creditScore?.riskGrade ||
+                        "—",
                     },
                   ]}
                 />

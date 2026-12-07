@@ -10,6 +10,11 @@ export type Loan = {
   n: number;
   q: string;
   ok: number;
+  /** Absolute bank logo from vamgard.org when available */
+  logoUrl?: string;
+  bankName?: string;
+  featured?: boolean;
+  shortDescription?: string;
 };
 
 export const loans: Loan[] = [

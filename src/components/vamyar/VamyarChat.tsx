@@ -43,7 +43,13 @@ export function VamyarChat() {
           setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: r.text.slice(0, i) } : x)));
           if (i >= r.text.length) {
             clearInterval(iv);
-            setMsgs((m) => m.map((x) => (x.id === aid ? { ...x, text: r.text, loanIds: r.loanIds, done: true } : x)));
+            setMsgs((m) =>
+              m.map((x) =>
+                x.id === aid
+                  ? { ...x, text: r.text, loanIds: r.loanIds, loanCards: r.loanCards, done: true }
+                  : x,
+              ),
+            );
             setPhase("idle");
           }
         }, 22);

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   MapPin,
@@ -14,7 +14,8 @@ import {
   PostalCodeInput,
   isValidPostalCode,
 } from "../shared/inputs/PostalCodeInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface PostalCodeCoordinatesResult {
   postalCode: string;
@@ -49,42 +50,33 @@ export default function PostalCodeCoordinatesFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidPostalCode(postalCode)) return;
+    const normalizedPostalCode = toEnDigits(postalCode || "").trim();
+    if (!isValidPostalCode(normalizedPostalCode)) return;
 
     setLoading(true);
     try {
-      // GET /ecity/v2/clients/{clientId}/postalCodeInquiryCoordinates?postalCode=${postalCode}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-EYRO-20001800000",
-        trackId: "90e5e3e6-5171-4915-86ba-4ccd3c49a142",
-        result: {
-          postalCode,
-          localityName: "اصفهان",
-          province: "اصفهان",
-          localityType: "شهر",
-          subLocality: "سیچان",
-          townShip: "اصفهان",
-          address: "شهر اصفهان، محله سیچان، کوچه شهید آرش پرویزی، بن‌بست اکبری، پلاک ۴۲",
-          street: "کوچه شهید آرش پرویزی",
-          street2: "بن بست اکبری",
-          houseNumber: "42",
-          buildingId: "3392706",
-          floor: "1",
-          plateName: "42",
-          zone: "مرکزی",
-          latitude: "32.628984725",
-          longitude: "51.660951825",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/ecity/v2/clients/{clientId}/postalCodeInquiryCoordinates",
+        query: {
+          postalCode: String(normalizedPostalCode),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "ecity-postal-code-inquiry-coordinates-get",
+        scope: "ecity:postal-code-inquiry-coordinates:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as PostalCodeCoordinatesResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام کد پستی و مختصات. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام کد پستی و مختصات. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

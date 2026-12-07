@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   FileCheck,
@@ -26,7 +26,8 @@ import {
   ShahabIdInput,
   isValidShahabId,
 } from "../shared/inputs/ShahabIdInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 type AcceptStatus = "1" | "0";
 type PersonIdType = "1" | "2";
@@ -108,51 +109,51 @@ export default function SayadAcceptChequeFlow() {
     }
 
     // کد ملی کاربر احرازشده با پیامک (در مسیر URL)
-    const resolvedUserNid = showAgentSection ? agentIdCode : acceptorIdCode;
+    const resolvedUserNid = toEnDigits(
+      (showAgentSection ? agentIdCode : acceptorIdCode) || "",
+    ).trim();
 
     setLoading(true);
     try {
       const payload: Record<string, unknown> = {
-        sayadId,
+        sayadId: toEnDigits(sayadId || "").trim(),
         accept,
         acceptDescription: acceptDescription.trim(),
         acceptor: {
-          idCode: acceptorIdCode,
-          shahabId: acceptorShahabId,
+          idCode: toEnDigits(acceptorIdCode || "").trim(),
+          shahabId: toEnDigits(acceptorShahabId || "").trim(),
           idType: acceptorType,
         },
       };
 
       if (showAgentSection) {
         payload.acceptorAgent = {
-          idCode: agentIdCode,
-          shahabId: agentShahabId,
+          idCode: toEnDigits(agentIdCode || "").trim(),
+          shahabId: toEnDigits(agentShahabId || "").trim(),
           idType: "1",
         };
       }
 
-      // POST /credit/v2/clients/{clientId}/users/${resolvedUserNid}/sms/sayadAcceptCheque
-      // Body: payload
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "7113b244-3c01-44f1-b395-e3ab464cfeaa",
-        result: {
-          message:
-            accept === "1"
-              ? "تایید چک با موفقیت انجام شد"
-              : "رد چک با موفقیت ثبت شد",
-          referenceId: "11111111111111",
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const live = await inquireRaw({
+        method: "POST",
+        path: "/credit/v2/clients/{clientId}/users/{user}/sms/sayadAcceptCheque",
+        pathParams: { user: String(resolvedUserNid) },
+        body: payload,
+        serviceId: "credit-v2-clients-client-id-users-user-sms-sayad-accept-cheque-post-sms-post",
+        scope: "credit:sms-sayad-accept-cheque:post",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const response = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || response.trackId || ""));
+      setResult(response as SayadAcceptResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در ثبت وضعیت چک صیاد. لطفاً از صحت اطلاعات وارد شده اطمینان حاصل کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در ثبت وضعیت چک صیاد. لطفاً از صحت اطلاعات وارد شده اطمینان حاصل کنید.",
       );
     } finally {
       setLoading(false);

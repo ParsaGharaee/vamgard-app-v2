@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import { CreditCard, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
@@ -8,13 +8,21 @@ import {
 } from "../shared/inputs/CardNumberInput";
 import { MobileInput, isValidMobile } from "../shared/inputs/MobileInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw, inquireService } from "@/src/lib/finnotech/api-client";
 
 interface MobileCardVerificationResult {
-  isValid: boolean;
+  isValid: boolean | string;
 }
+const SERVICE_ID = "kyc-mobile-card-verification-post";
 
 const formatCard = (card: string) =>
   card.replace(/(\d{4})(?=\d)/g, "$1 - ");
+
+const asBool = (value: unknown): boolean => {
+  if (value === true) return true;
+  const s = String(value || "").toLowerCase().trim();
+  return s === "true" || s === "yes" || s === "valid" || s === "matched";
+};
 
 export default function MobileCardVerificationFlow() {
   const [loading, setLoading] = useState(false);
@@ -36,25 +44,40 @@ export default function MobileCardVerificationFlow() {
 
     setLoading(true);
     try {
-      // POST /kyc/v2/clients/{clientId}/mobileCardVerification?trackId=${crypto.randomUUID()}
-      // Body: { card, mobile }
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KCFH-20001000000",
-        trackId: "62345d-986d-4e04-abd2-2e6aac1a0ef0",
-        result: {
-          isValid: true,
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      let live = await inquireService(SERVICE_ID, {
+        card: String(card),
+        mobile: String(mobile),
+      });
+      // Some client configs expect alternate body keys.
+      if (!live.ok) {
+        const rawAlt = await inquireRaw({
+          method: "POST",
+          path: "/kyc/v2/clients/{clientId}/mobileCardVerification",
+          body: {
+            cardNumber: String(card),
+            mobileNumber: String(mobile),
+          },
+          scope: "kyc:mobile-card-verification:post",
+          serviceId: SERVICE_ID,
+        });
+        if (rawAlt.ok) live = rawAlt;
+      }
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult({
+        isValid: payload.isValid ?? payload.valid ?? payload.matched ?? false,
+      });
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام تطبیق شماره کارت و شماره موبایل. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام تطبیق شماره کارت و شماره موبایل. لطفاً مجدداً تلاش کنید."
       );
     } finally {
       setLoading(false);
@@ -126,23 +149,23 @@ export default function MobileCardVerificationFlow() {
               {/* باکس نتیجه تطبیق */}
               <div
                 className={`p-5 rounded-2xl mb-5 flex flex-col items-center justify-center gap-2 text-center border ${
-                  result.isValid
+                  asBool(result.isValid)
                     ? "bg-emerald-500/5 border-emerald-500/15 text-emerald-500"
                     : "bg-red-500/5 border-red-500/15 text-red-500"
                 }`}
               >
-                {result.isValid ? (
+                {asBool(result.isValid) ? (
                   <ShieldCheck size={34} />
                 ) : (
                   <ShieldX size={34} />
                 )}
                 <div className="text-base font-black">
-                  {result.isValid
+                  {asBool(result.isValid)
                     ? "شماره کارت و موبایل مطابقت دارند"
                     : "شماره کارت و موبایل مطابقت ندارند"}
                 </div>
                 <div className="text-[11px] font-bold opacity-85">
-                  {result.isValid
+                  {asBool(result.isValid)
                     ? "این شماره کارت متعلق به مالک شماره موبایل وارد شده است."
                     : "مالکیت این شماره کارت با شماره موبایل وارد شده هم‌خوانی ندارد."}
                 </div>
@@ -162,10 +185,10 @@ export default function MobileCardVerificationFlow() {
                 value={
                   <span
                     className={`font-extrabold ${
-                      result.isValid ? "text-emerald-500" : "text-red-500"
+                      asBool(result.isValid) ? "text-emerald-500" : "text-red-500"
                     }`}
                   >
-                    {result.isValid ? "تایید شده" : "عدم تطابق"}
+                    {asBool(result.isValid) ? "تایید شده" : "عدم تطابق"}
                   </span>
                 }
               />

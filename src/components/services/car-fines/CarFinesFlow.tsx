@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -18,7 +18,8 @@ import {
   toFinnotechPlateNumber,
   type CarPlateValue,
 } from "../shared/inputs/CarPlateInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface OffenseBill {
   id: string;
@@ -66,64 +67,40 @@ export default function CarFinesFlow() {
 
     if (
       !isValidCarPlate(plate) ||
-      !isValidNationalCode(nationalID) ||
-      !isValidMobile(mobile)
+      !isValidNationalCode(toEnDigits(nationalID || "").trim()) ||
+      !isValidMobile(toEnDigits(mobile || "").trim())
     ) {
       return;
     }
 
     const finnotechPlate = toFinnotechPlateNumber(plate);
+    const normalizedNationalId = toEnDigits(nationalID || "").trim();
+    const normalizedMobile = toEnDigits(mobile || "").trim();
     setLoading(true);
 
     try {
-      // GET /billing/v2/clients/{clientId}/drivingOffense?mobile=...&nationalID=...&plateNumber=${finnotechPlate}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "4ce7fa61-1734-4ced-b343-554a9ec5bad9",
-        result: {
-          Bills: [
-            {
-              id: "1",
-              type: "توقف دوبله در معابر",
-              description: "الصاقی",
-              code: "2085",
-              price: 600000,
-              city: "تهران",
-              location: "تهران ولیعصر بهرامی",
-              date: "1403/06/24 - 11:11",
-              serial: `${finnotechPlate}_99`,
-              billId: 12345678,
-              paymentId: 123456789,
-              isPayable: true,
-              hasImage: false,
-            },
-            {
-              id: "2",
-              type: "تجاوز از سرعت مجاز",
-              description: "دوربین ثبت تخلف",
-              code: "2002",
-              price: 1500000,
-              city: "تهران",
-              location: "اتوبان همت غرب",
-              date: "1403/07/12 - 18:40",
-              serial: `${finnotechPlate}_99`,
-              billId: 87654321,
-              paymentId: 987654321,
-              isPayable: true,
-              hasImage: true,
-            },
-          ],
-          TotalAmount: 2100000,
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/billing/v2/clients/{clientId}/drivingOffense",
+        query: {
+          mobile: String(normalizedMobile),
+          nationalID: String(normalizedNationalId),
+          plateNumber: String(finnotechPlate),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "billing-driving-offense-get",
+        scope: "billing:driving-offense-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as DrivingOffenseResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام خلافی خودرو. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در استعلام خلافی خودرو. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

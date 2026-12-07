@@ -8,6 +8,10 @@ import type { FinnotechService, ServiceField } from "@/src/lib/finnotech/types";
 import { isValidMobile, validateAll } from "@/src/lib/finnotech/validate";
 import { authorizeSms, inquireService, verifySms } from "@/src/lib/finnotech/api-client";
 import { fa } from "@/src/lib/format";
+import { ServicePriceBar } from "@/src/components/pay/ServicePriceBar";
+import { useServiceActionGate } from "@/src/components/pay/useServiceActionGate";
+import { useLiveServicePrice } from "@/src/lib/useLiveServicePrice";
+import { rememberPersonNationalCode } from "@/src/lib/profileIdentity";
 
 const STEPS = ["اطلاعات", "تایید پیامکی", "نتیجه"];
 
@@ -28,6 +32,11 @@ export default function SmsAuthInquiryFlow({ service }: { service: FinnotechServ
   }, [service.fields]);
 
   const mobileKey = fields.find((f) => f.kind === "mobile" || f.name === "__authMobile")?.name || "__authMobile";
+  const price = useLiveServicePrice(service.id);
+  const { runWithGate, GateSheets, priceToman } = useServiceActionGate(price, service.title, {
+    serviceKey: service.id,
+    historyHref: `/services/${service.id}`,
+  });
 
   const [step, setStep] = useState(1);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -60,11 +69,7 @@ export default function SmsAuthInquiryFlow({ service }: { service: FinnotechServ
     return p;
   };
 
-  const handleStep1 = async () => {
-    setError("");
-    setShowErrors(true);
-    if (Object.keys(fieldErrors).length) return;
-
+  const sendAuthSms = async () => {
     setLoading(true);
     try {
       const auth = await authorizeSms(service.id, authMobile);
@@ -78,18 +83,35 @@ export default function SmsAuthInquiryFlow({ service }: { service: FinnotechServ
     }
   };
 
+  const handleStep1 = () => {
+    setError("");
+    setShowErrors(true);
+    if (Object.keys(fieldErrors).length) return;
+    runWithGate(() => {
+      void sendAuthSms();
+    });
+  };
+
   const handleOtp = async (otp: string) => {
     setError("");
     setLoading(true);
     setOtpSuccess(false);
     try {
+      const personNid = String(
+        values.nid || values.nationalCode || values.user || "",
+      ).replace(/\D/g, "");
       const verified = await verifySms({
         serviceId: service.id,
         mobile: authMobile,
         otp,
         trackId: authTrackId,
+        nid: personNid,
+        nationalCode: personNid,
       });
       if (!verified.ok) throw new Error(verified.error || "کد تایید اشتباه است.");
+      if (personNid) {
+        void rememberPersonNationalCode(personNid, { contextMobile: authMobile });
+      }
 
       setOtpSuccess(true);
       const res = await inquireService(service.id, apiParams(), {
@@ -148,8 +170,9 @@ export default function SmsAuthInquiryFlow({ service }: { service: FinnotechServ
                 error={fieldErrors[f.name]}
               />
             ))}
+            <ServicePriceBar priceToman={priceToman} serviceTitle={service.title} />
             <VamButton loading={loading} onClick={handleStep1}>
-              دریافت کد تایید
+              پرداخت و دریافت کد تایید
             </VamButton>
           </div>
         )}
@@ -213,6 +236,7 @@ export default function SmsAuthInquiryFlow({ service }: { service: FinnotechServ
           />
         ) : null}
       </div>
+      {GateSheets}
     </div>
   );
 }

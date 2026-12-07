@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import { Landmark, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
@@ -8,13 +8,20 @@ import {
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface IbanOwnerVerificationResult {
-  isValid: "yes" | "no";
+  isValid: "yes" | "no" | string | boolean;
 }
 
 const formatIbanDisplay = (iban: string) =>
   iban.replace(/(.{4})(?=.)/g, "$1 ");
+
+const isMatchedResult = (value: unknown): boolean => {
+  if (value === true) return true;
+  const s = String(value || "").toLowerCase().trim();
+  return s === "yes" || s === "true" || s === "matched" || s === "valid";
+};
 
 export default function IbanOwnerVerificationFlow() {
   const [loading, setLoading] = useState(false);
@@ -36,25 +43,36 @@ export default function IbanOwnerVerificationFlow() {
 
     setLoading(true);
     try {
-      // GET /kyc/v2/clients/{clientId}/ibanOwnerVerification?nid=${nid}&iban=${iban}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KCFH-20002800000",
-        trackId: "iovTrackId",
-        result: {
-          isValid: "yes" as const,
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/kyc/v2/clients/{clientId}/ibanOwnerVerification",
+        query: {
+          nid: String(nid),
+          iban: String(iban),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      });
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult({
+        isValid:
+          payload.isValid ??
+          payload.valid ??
+          payload.matched ??
+          payload.ownerMatched ??
+          "no",
+      });
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام تطبیق شماره شبا و کد ملی. لطفاً مجدداً تلاش کنید."
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام تطبیق شماره شبا و کد ملی. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }
@@ -69,7 +87,7 @@ export default function IbanOwnerVerificationFlow() {
     setGeneralError("");
   };
 
-  const isMatched = result?.isValid === "yes";
+  const isMatched = isMatchedResult(result?.isValid);
 
   return (
     <div className="bg-bg min-h-screen text-ink pb-10">

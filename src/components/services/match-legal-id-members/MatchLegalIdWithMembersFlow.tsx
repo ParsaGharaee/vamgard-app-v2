@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -14,7 +14,8 @@ import {
   NationalCodeInput,
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface MemberPosition {
   positionName: string;
@@ -51,37 +52,34 @@ export default function MatchLegalIdWithMembersFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidLegalId(legalId) || !isValidNationalCode(nationalCode)) return;
+    const normalizedLegalId = toEnDigits(legalId || "").trim();
+    const normalizedNationalCode = toEnDigits(nationalCode || "").trim();
+    if (!isValidLegalId(normalizedLegalId) || !isValidNationalCode(normalizedNationalCode)) return;
 
     setLoading(true);
     try {
-      // GET /kyb/v2/clients/{clientId}/matchLegalIdWithMembers?legalId=${legalId}&nationalCode=${nationalCode}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KBIE-20000000000",
-        trackId: "2c122a95-1d3e-4595-moho-62b52e7b87d9",
-        result: {
-          isMatched: true,
-          positions: [
-            {
-              positionName: "CEO",
-              issueTrackingNo: "000921256803000",
-              rrkNewsPaperDate: "1400/01/01",
-              rrkNewsPaperNumber: "00900",
-              rrkPageNumber: "50",
-            },
-          ],
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/kyb/v2/clients/{clientId}/matchLegalIdWithMembers",
+        query: {
+          legalId: String(normalizedLegalId),
+          nationalCode: String(normalizedNationalCode),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "kyb-match-legal-id-with-members-get",
+        scope: "kyb:match-legal-id-with-members:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as MatchLegalIdResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام تطبیق شناسه شرکت با اعضا. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام تطبیق شناسه شرکت با اعضا. لطفاً مجدداً تلاش کنید.",
       );
     } finally {
       setLoading(false);

@@ -19,7 +19,7 @@ import {
   isValidNationalCode,
 } from "@/src/components/services/shared/inputs/NationalCodeInput";
 import { ResultExport } from "@/src/components/pay/ResultExport";
-import { loadSession, saveSession, type AppUser } from "@/src/lib/session";
+import { loadSession, type AppUser } from "@/src/lib/session";
 import { WalletScreen } from "@/src/components/wallet/WalletScreen";
 import { CreditProfileScreen } from "@/src/components/credit/CreditProfileScreen";
 import {
@@ -29,6 +29,8 @@ import {
   type ServiceHistoryItem,
   type SupportTicket,
 } from "@/src/lib/historyStore";
+import { syncAccountFromGateway } from "@/src/lib/accountSync";
+import { savePersonalProfile } from "@/src/lib/profileIdentity";
 import { fa } from "@/src/lib/format";
 
 const TITLES: Record<string, string> = {
@@ -46,7 +48,7 @@ const FAQ = [
   },
   {
     q: "هزینه استعلام‌ها چگونه پرداخت می‌شود؟",
-    a: "قیمت هر سرویس بالای دکمه استعلام نمایش داده می‌شود. اگر موجودی کیف پول کافی باشد مستقیم کسر می‌شود؛ در غیر این صورت می‌توانید بین پرداخت مستقیم یا شارژ کیف پول انتخاب کنید.",
+    a: "قبل از هر استعلام، شیت پرداخت باز می‌شود. می‌توانید از موجودی کیف پول پرداخت کنید یا مستقیم به درگاه بروید / کیف پول را شارژ کنید.",
   },
   {
     q: "چرا شماره موبایل در اطلاعات شخصی قابل تغییر نیست؟",
@@ -71,6 +73,8 @@ export function ProfileSubpage({ section }: { section: string }) {
   const [user, setUser] = useState<AppUser>({ loggedIn: false });
   const [showErrors, setShowErrors] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   // تاریخچه
   const [historyItems, setHistoryItems] = useState<ServiceHistoryItem[]>([]);
@@ -86,6 +90,13 @@ export function ProfileSubpage({ section }: { section: string }) {
     setUser(loadSession());
     setHistoryItems(loadServiceHistory());
     setTickets(loadTickets());
+    void syncAccountFromGateway().then(() => {
+      setUser(loadSession());
+      setHistoryItems(loadServiceHistory());
+    });
+    const onHist = () => setHistoryItems(loadServiceHistory());
+    window.addEventListener("vamgard-history", onHist);
+    return () => window.removeEventListener("vamgard-history", onHist);
   }, []);
 
   const title = TITLES[section] || "پروفایل";
@@ -97,11 +108,24 @@ export function ProfileSubpage({ section }: { section: string }) {
     const jobValid = !user.job?.trim() || user.job.trim().length >= 2;
     const nidValid = !user.nationalCode || isValidNationalCode(user.nationalCode);
 
-    const savePersonal = () => {
+    const savePersonal = async () => {
       setShowErrors(true);
+      setSaveError(null);
       if (!nameValid || !cityValid || !jobValid || !nidValid) return;
 
-      saveSession({ ...user });
+      setSaving(true);
+      const res = await savePersonalProfile({
+        name: user.name,
+        city: user.city,
+        job: user.job,
+        nationalCode: user.nationalCode,
+      });
+      setSaving(false);
+      if (!res.ok) {
+        setSaveError(res.message || "ذخیره ناموفق بود.");
+        return;
+      }
+      setUser(loadSession());
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
     };
@@ -170,7 +194,11 @@ export function ProfileSubpage({ section }: { section: string }) {
             showErrors={showErrors && Boolean(user.nationalCode)}
           />
 
-          <VamButton onClick={savePersonal}>
+          {saveError && (
+            <p className="text-center text-xs font-bold text-red-400">{saveError}</p>
+          )}
+
+          <VamButton loading={saving} onClick={() => void savePersonal()}>
             {saved ? "تغییرات ذخیره شد ✓" : "ذخیره اطلاعات"}
           </VamButton>
         </Card>
@@ -227,7 +255,7 @@ export function ProfileSubpage({ section }: { section: string }) {
           <div className="mx-4 mt-4 space-y-2.5">
             {historyItems.length === 0 ? (
               <Card className="p-6 text-center text-xs text-silver">
-                هنوز سرویسی خریداری نکرده‌اید.
+                هنوز سابقه‌ای از پنل بانکی یا استعلام‌های اپ ندارید. از خدمات وام‌گرد درخواست جدید ثبت کنید.
               </Card>
             ) : (
               historyItems.map((item) => (

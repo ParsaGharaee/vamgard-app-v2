@@ -19,7 +19,9 @@ function VerifyContent() {
           balance={0} // موجودی واقعی کیف پول
           onBack={() => router.push("/?tab=vip")}
           onTopUp={() => router.push("/wallet")} // مسیر کیف پول خودت
-          onSubmit={(data) => console.log(data)} // اتصال به API
+          onSubmit={async (data) => {
+            console.log(data);
+          }}
         />
       </main>
     </div>

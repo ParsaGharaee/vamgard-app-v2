@@ -17,6 +17,7 @@ import { ResultExport } from "@/src/components/pay/ResultExport";
 import { fa } from "@/src/lib/format";
 import { loadSession, useSessionListener, type AppUser } from "@/src/lib/session";
 import { loadCreditHistory, type CreditHistoryPoint } from "@/src/lib/historyStore";
+import { syncAccountFromGateway } from "@/src/lib/accountSync";
 
 const CREDIT_SERVICE_HREF = "/services/credit-assessment";
 
@@ -101,6 +102,7 @@ export function CreditProfileScreen() {
       setHistory(loadCreditHistory());
     };
     sync();
+    void syncAccountFromGateway().then(sync);
     return useSessionListener(sync);
   }, []);
 
@@ -136,7 +138,7 @@ export function CreditProfileScreen() {
             </span>
             <div className="text-sm font-extrabold">هنوز گزارش اعتباری ثبت نشده است</div>
             <p className="text-xs leading-6 text-silver">
-              برای مشاهده رتبه اعتباری، نمودار پیشرفت و شانس دریافت وام‌ها، اعتبارسنجی بانکی خود را انجام دهید.
+              برای مشاهده رتبه اعتباری و نمودار پیشرفت، اعتبارسنجی بانکی خود را انجام دهید.
             </p>
             <VamButton onClick={() => router.push(CREDIT_SERVICE_HREF)}>
               شروع اعتبارسنجی بانکی

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   FileWarning,
@@ -15,6 +15,10 @@ import {
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
+import { ServicePriceBar } from "@/src/components/pay/ServicePriceBar";
+import { useServiceActionGate } from "@/src/components/pay/useServiceActionGate";
+import { useLiveServicePrice } from "@/src/lib/useLiveServicePrice";
 
 interface BackChequeItem {
   accountNumber: string;
@@ -33,9 +37,14 @@ interface BackChequeItem {
 
 interface BackChequesResult {
   nid: string;
-  name: string;
+  name?: string;
+  firstName?: string;
+  lastName?: string;
   chequeList: BackChequeItem[];
 }
+
+const pick = (...values: unknown[]) =>
+  values.find((v) => v !== undefined && v !== null && String(v).trim() !== "");
 
 const formatCompactJalali = (raw?: string) => {
   if (!raw) return "—";
@@ -50,6 +59,11 @@ const formatRial = (amount: number) =>
   `${fa(amount.toLocaleString("en-US"))} ریال`;
 
 export default function BackChequesFlow() {
+  const price = useLiveServicePrice("back-cheques");
+  const { runWithGate, GateSheets, priceToman } = useServiceActionGate(price, "استعلام چک برگشتی", {
+    serviceKey: "back-cheques",
+    historyHref: "/services/back-cheques",
+  });
   const [loading, setLoading] = useState(false);
   const [generalError, setGeneralError] = useState("");
   const [showFormErrors, setShowFormErrors] = useState(false);
@@ -58,52 +72,53 @@ export default function BackChequesFlow() {
   const [result, setResult] = useState<BackChequesResult | null>(null);
   const [trackId, setTrackId] = useState("");
 
-  const handleInquiry = async () => {
-    setGeneralError("");
-    setShowFormErrors(true);
-
-    if (!isValidNationalCode(userNid)) return;
-
+  const runInquiry = async () => {
     setLoading(true);
     try {
-      // GET /credit/v2/clients/{clientId}/users/${userNid}/backCheques
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        result: {
-          nid: userNid,
-          name: "سپهر صبور",
-          chequeList: [
-            {
-              accountNumber: "000000000013152586",
-              amount: 900000000,
-              bankCode: 17,
-              backDate: "13960610",
-              date: "13960310",
-              branchCode: "00151",
-              dishonoringBranchName: "بانک تجارت - فخررازی",
-              branchDescription: "بانک تجارت - فخررازی",
-              dishonorReason: "حساب دارای کسر موجودی است.",
-              branchBounced: "00151",
-              id: "090922111",
-              number: "0000887329",
-            },
-          ],
-        },
-        status: "DONE",
-        trackId: "getBackCheques12312",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
-      setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام چک‌های برگشتی. لطفاً مجدداً تلاش کنید."
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/credit/v2/clients/{clientId}/users/{user}/backCheques",
+        pathParams: { user: userNid },
+      });
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      const fullName = String(
+        pick(
+          payload.name,
+          [payload.firstName, payload.lastName].filter(Boolean).join(" ").trim(),
+          payload.fullName,
+        ) || "—",
       );
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult({
+        ...(payload as BackChequesResult),
+        name: fullName,
+        nid: String(pick(payload.nid, payload.nationalCode, userNid) || userNid),
+        chequeList: Array.isArray(payload.chequeList) ? payload.chequeList : [],
+      });
+      setShowFormErrors(false);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام چک‌های برگشتی. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleInquiry = () => {
+    setGeneralError("");
+    setShowFormErrors(true);
+    if (!isValidNationalCode(userNid)) return;
+    runWithGate(() => {
+      void runInquiry();
+    });
   };
 
   const resetForm = () => {
@@ -144,8 +159,9 @@ export default function BackChequesFlow() {
             />
 
             <div className="mt-6">
+              <ServicePriceBar priceToman={priceToman} serviceTitle="استعلام چک برگشتی" />
               <VamButton loading={loading} onClick={handleInquiry}>
-                استعلام چک‌های برگشتی
+                پرداخت و استعلام چک‌های برگشتی
               </VamButton>
             </div>
           </div>
@@ -193,7 +209,7 @@ export default function BackChequesFlow() {
                 </div>
               </div>
 
-              <InfoRow label="نام و نام خانوادگی" value={result.name} />
+              <InfoRow label="نام و نام خانوادگی" value={result.name || "—"} />
               <InfoRow label="کد ملی" value={fa(result.nid)} />
               <InfoRow
                 label="تعداد چک‌های برگشتی"
@@ -307,6 +323,7 @@ export default function BackChequesFlow() {
           </div>
         )}
       </div>
+      {GateSheets}
     </div>
   );
 }

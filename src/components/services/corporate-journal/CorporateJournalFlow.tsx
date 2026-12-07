@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Newspaper,
@@ -12,6 +12,7 @@ import {
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
 import { LegalIdInput, isValidLegalId } from "../shared/inputs/LegalIdInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface CorporateJournalItem {
   newsId: number;
@@ -60,48 +61,19 @@ export default function CorporateJournalFlow() {
 
     setLoading(true);
     try {
-      // GET /kyb/v2/clients/{clientId}/corporateJournal?companyId=${companyId}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KBRO-20000400000",
-        trackId: "a6fd38c4-253a-461d-a47d-af3ad4200a6a",
-        result: [
-          {
-            newsId: 11111111,
-            title: "آگهی تغییرات و افزایش سرمایه",
-            description:
-              "به استناد صورتجلسه مجمع عمومی فوق‌العاده، سرمایه شرکت از مبلغ ۵۰,۰۰۰,۰۰۰ ریال به مبلغ ۱۰۰,۰۰۰,۰۰۰ ریال افزایش یافت و ماده مربوطه در اساسنامه اصلاح گردید.",
-            companyId: Number(companyId),
-            capitalTo: 100000000,
-            newspaperDate: "2018-12-08T00:00:00",
-            newsletterDate: "2018-06-13T00:00:00",
-            newspaperNumber: "21477",
-            newspaperCity: "تهران",
-            pageNumber: 2,
-            indicatorNumber: "111111100111111111",
-          },
-          {
-            newsId: 11111098,
-            title: "آگهی تاسیس شرکت",
-            description:
-              "تاسیس شرکت سهامی خاص در تاریخ ۱۳۹۷/۰۳/۲۳ به شماره ثبت ۵۴۶۷۸۹ در اداره ثبت شرکت‌ها و موسسات غیرتجاری تهران ثبت و امضا ذیل دفاتر تکمیل گردید.",
-            companyId: Number(companyId),
-            capitalTo: 50000000,
-            newspaperDate: "2018-06-20T00:00:00",
-            newsletterDate: "2018-06-13T00:00:00",
-            newspaperNumber: "21390",
-            newspaperCity: "تهران",
-            pageNumber: 14,
-            indicatorNumber: "111111100111110420",
-          },
-        ],
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
-      setShowFormErrors(false);
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/kyb/v2/clients/{clientId}/corporateJournal",
+        query: {
+        companyId: String(companyId)
+      },
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      setTrackId(String(live.trackId || ""));
+      setResult(live.result as any);
+setShowFormErrors(false);
     } catch {
       setGeneralError(
         "خطا در استعلام آگهی‌های روزنامه رسمی شرکت. لطفاً مجدداً تلاش کنید."

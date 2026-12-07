@@ -1,3 +1,5 @@
+import { APP_TEST_WALLET_BALANCE, isAppTestMode } from "@/src/lib/appTestMode";
+
 export const MIN_WALLET_CHARGE = 100_000;
 
 export type WalletTx = {
@@ -7,6 +9,8 @@ export type WalletTx = {
   at: string;
   kind: "credit" | "debit";
   icon?: "charge" | "service" | "reward";
+  /** Local QA only — never mirrored to live stats. */
+  isTest?: boolean;
 };
 
 export type TrendPoint = {
@@ -21,44 +25,26 @@ export type WalletState = {
   trend: TrendPoint[];
 };
 
-const WALLET_KEY = "vamgard_wallet_mvp_v1";
+/** Bump key when default balance / test sandbox changes so stale localStorage is dropped. */
+const WALLET_KEY = isAppTestMode() ? "vamgard_wallet_test_v1" : "vamgard_wallet_mvp_v1";
 
 const DEFAULT_WALLET: WalletState = {
-  balance: 150_000,
-  monthlyChangePct: 2.5,
-  txs: [
-    {
-      id: "tx-1",
-      title: "شارژ کیف پول",
-      amount: 200_000,
-      at: "۱۴۰۵/۰۸/۲۳ · ۱۴:۳۰",
-      kind: "credit",
-      icon: "charge",
-    },
-    {
-      id: "tx-2",
-      title: "استعلام اعتبارسنجی بانکی",
-      amount: 50_000,
-      at: "۱۴۰۵/۰۸/۲۰ · ۱۷:۲۰",
-      kind: "debit",
-      icon: "service",
-    },
-    {
-      id: "tx-3",
-      title: "پاداش خوش‌آمدگویی وامگرد",
-      amount: 50_000,
-      at: "۱۴۰۵/۰۸/۱۸ · ۱۰:۱۵",
-      kind: "credit",
-      icon: "reward",
-    },
-  ],
-  trend: [
-    { label: "۱ آبان", balance: 50_000 },
-    { label: "۸ آبان", balance: 120_000 },
-    { label: "۱۵ آبان", balance: 95_000 },
-    { label: "۲۲ آبان", balance: 200_000 },
-    { label: "امروز", balance: 150_000 },
-  ],
+  balance: isAppTestMode() ? APP_TEST_WALLET_BALANCE : 150_000,
+  monthlyChangePct: 0,
+  txs: isAppTestMode()
+    ? [
+        {
+          id: "tx-test-seed",
+          title: "شارژ تست (حساب نمی‌شود)",
+          amount: APP_TEST_WALLET_BALANCE,
+          at: "تست",
+          kind: "credit",
+          icon: "reward",
+          isTest: true,
+        },
+      ]
+    : [],
+  trend: [{ label: "امروز", balance: isAppTestMode() ? APP_TEST_WALLET_BALANCE : 150_000 }],
 };
 
 function nowJalaliLabel() {
@@ -97,6 +83,27 @@ export function saveWallet(state: WalletState) {
   window.dispatchEvent(new Event("vamgard-wallet"));
 }
 
+export function resetTestWallet(balance = APP_TEST_WALLET_BALANCE): WalletState {
+  const state: WalletState = {
+    balance,
+    monthlyChangePct: 0,
+    txs: [
+      {
+        id: `tx-test-seed-${Date.now()}`,
+        title: "شارژ تست (حساب نمی‌شود)",
+        amount: balance,
+        at: nowJalaliLabel(),
+        kind: "credit",
+        icon: "reward",
+        isTest: true,
+      },
+    ],
+    trend: [{ label: "امروز", balance }],
+  };
+  saveWallet(state);
+  return state;
+}
+
 export function chargeWallet(
   amount: number,
   title = "شارژ کیف پول",
@@ -112,21 +119,18 @@ export function chargeWallet(
   const nextBalance = current.balance + amount;
   const tx: WalletTx = {
     id: `tx-${Date.now()}`,
-    title,
+    title: isAppTestMode() ? `[تست] ${title}` : title,
     amount,
     at: nowJalaliLabel(),
     kind: "credit",
     icon: "charge",
+    isTest: isAppTestMode() || undefined,
   };
-  const nextTrend = [
-    ...current.trend.slice(-4),
-    { label: "امروز", balance: nextBalance },
-  ];
   const nextState: WalletState = {
     ...current,
     balance: nextBalance,
     txs: [tx, ...current.txs],
-    trend: nextTrend,
+    trend: [...current.trend.slice(-4), { label: "امروز", balance: nextBalance }],
   };
   saveWallet(nextState);
   return { ok: true, state: nextState };
@@ -143,21 +147,18 @@ export function spendWallet(
   const nextBalance = current.balance - amount;
   const tx: WalletTx = {
     id: `tx-${Date.now()}`,
-    title,
+    title: isAppTestMode() ? `[تست] ${title}` : title,
     amount,
     at: nowJalaliLabel(),
     kind: "debit",
     icon: "service",
+    isTest: isAppTestMode() || undefined,
   };
-  const nextTrend = [
-    ...current.trend.slice(-4),
-    { label: "امروز", balance: nextBalance },
-  ];
   const nextState: WalletState = {
     ...current,
     balance: nextBalance,
     txs: [tx, ...current.txs],
-    trend: nextTrend,
+    trend: [...current.trend.slice(-4), { label: "امروز", balance: nextBalance }],
   };
   saveWallet(nextState);
   return { ok: true, state: nextState };

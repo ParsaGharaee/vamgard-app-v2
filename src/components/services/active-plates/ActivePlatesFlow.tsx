@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Car,
@@ -15,7 +15,8 @@ import {
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
 import { MobileInput, isValidMobile } from "../shared/inputs/MobileInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface PlateRecord {
   nationalId: string;
@@ -69,43 +70,34 @@ export default function ActivePlatesFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidNationalCode(nationalId) || !isValidMobile(mobile)) return;
+    const normalizedNationalId = toEnDigits(nationalId || "").trim();
+    const normalizedMobile = toEnDigits(mobile || "").trim();
+    if (!isValidNationalCode(normalizedNationalId) || !isValidMobile(normalizedMobile)) return;
 
     setLoading(true);
     try {
-      // GET /vehicle/v2/clients/{clientId}/activePlateNumbers?nationalId=${nationalId}&mobile=${mobile}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-CRGO-20000100000",
-        trackId: "410a3431-526e-4a7f-92fd-af9bcdabf70f",
-        result: {
-          plateNumbers: [
-            {
-              nationalId: "-",
-              plateNumber: "ایران ۵۰ - ۱۵۹ ص  ۸۰",
-              revoked: false,
-              serialNumber: "10100448779921",
-            },
-            {
-              nationalId: "-",
-              plateNumber: "ایران ۹۹ - ۲۸۳ ن  ۸۰",
-              revoked: true,
-              revokedDateTime: "12/26/2018 13:23:40",
-              revokedDescription: "شماره‌گذاری بوکان",
-              serialNumber: "1010029296607",
-            },
-          ],
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/vehicle/v2/clients/{clientId}/activePlateNumbers",
+        query: {
+          nationalId: String(normalizedNationalId),
+          mobile: String(normalizedMobile),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "vehicle-active-plate-numbers-get",
+        scope: "vehicle:active-plate-numbers:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as ActivePlatesResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام لیست پلاک‌های فعال. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام لیست پلاک‌های فعال. لطفاً مجدداً تلاش کنید.",
       );
     } finally {
       setLoading(false);

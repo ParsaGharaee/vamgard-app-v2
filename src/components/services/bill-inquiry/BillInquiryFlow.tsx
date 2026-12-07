@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Droplets,
@@ -20,7 +20,8 @@ import {
 } from "../shared/inputs/BillParameterInput";
 import { MobileInput, isValidMobile } from "../shared/inputs/MobileInput";
 import { LandlineInput, isValidLandline } from "../shared/inputs/LandlineInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 type InquiryBillType =
   | "Water"
@@ -36,9 +37,9 @@ type InquiryBillType =
 type OperatorType = "MCI" | "MTN" | "RIGHTEL";
 
 interface BillInquiryResult {
-  Amount: number;
-  BillId: number;
-  PayId: number;
+  Amount: number | string;
+  BillId: number | string;
+  PayId: number | string;
   Date: string;
 }
 
@@ -61,8 +62,9 @@ const OPERATOR_OPTIONS: SelectOption[] = [
 ];
 
 const formatRial = (amount: number) => {
-  if (!amount || amount === 0) return "صفر (تسویه شده)";
-  return `${fa(amount.toLocaleString("en-US"))} ریال`;
+  const num = Number(toEnDigits(String(amount ?? 0)));
+  if (!num || num === 0) return "صفر (تسویه شده)";
+  return `${fa(num.toLocaleString("en-US"))} ریال`;
 };
 
 export default function BillInquiryFlow() {
@@ -81,9 +83,10 @@ export default function BillInquiryFlow() {
   const isLandlineBill = billType === "Tel" || billType === "TelNow";
 
   const isParameterValid = () => {
-    if (isMobileBill) return isValidMobile(parameter);
-    if (isLandlineBill) return isValidLandline(parameter);
-    return isValidBillParameter(parameter);
+    const normalized = toEnDigits(parameter || "").trim();
+    if (isMobileBill) return isValidMobile(normalized);
+    if (isLandlineBill) return isValidLandline(normalized);
+    return isValidBillParameter(normalized);
   };
 
   const handleInquiry = async () => {
@@ -94,25 +97,37 @@ export default function BillInquiryFlow() {
 
     setLoading(true);
     try {
-      // GET /billing/v2/clients/{clientId}/billingInquiry?type=...&parameter=...(&secondParameter=...)
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "46d3470b-eb14-4a17-8e77-6052031527d6",
-        result: {
-          Amount: 50000,
-          BillId: 931564121146,
-          PayId: 5080129,
-          Date: "1403/08/15",
-        },
-        status: "DONE",
+      const normalizedParameter = toEnDigits(parameter || "").trim();
+      const query: Record<string, string> = {
+        type: String(billType),
+        parameter: String(normalizedParameter),
       };
+      // Per docs this is required for MTN/RIGHTEL mobile bills; harmless for MCI.
+      if (isMobileBill) query.secondParameter = String(operator);
 
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/billing/v2/clients/{clientId}/billingInquiry",
+        serviceId: "billing-inquiry-cc-get",
+        scope: "billing:cc-inquiry:get",
+        query,
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult({
+        Amount: payload.Amount ?? payload.amount ?? 0,
+        BillId: payload.BillId ?? payload.billId ?? "—",
+        PayId: payload.PayId ?? payload.payId ?? "—",
+        Date: String(payload.Date ?? payload.date ?? ""),
+      });
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام قبض. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در استعلام قبض. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }
@@ -213,7 +228,7 @@ export default function BillInquiryFlow() {
               <div className="rounded-2xl bg-brand/10 border border-brand/20 p-4 text-center mb-4">
                 <div className="text-xs font-bold text-silver">مبلغ قابل پرداخت</div>
                 <div className="text-2xl font-black text-brand mt-1">
-                  {formatRial(result.Amount)}
+                  {formatRial(Number(result.Amount))}
                 </div>
               </div>
 

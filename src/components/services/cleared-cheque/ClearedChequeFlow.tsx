@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   User,
@@ -15,7 +15,8 @@ import {
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
 import { LegalIdInput, isValidLegalId } from "../shared/inputs/LegalIdInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 type PersonType = "1" | "2";
 
@@ -119,55 +120,33 @@ export default function ClearedChequeFlow() {
     setShowFormErrors(true);
 
     if (!isCodeValid) return;
+    const normalizedNationalCode = toEnDigits(nationalCode || "").trim();
 
     setLoading(true);
     try {
-      // GET /credit/v2/clients/{clientId}/clearedCheque?nationalCode=...&personType=...
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-CTFH-20004000000",
-        trackId: "clearedCheque12312",
-        result: {
-          firstName: personType === "1" ? "علی" : "شرکت نمونه",
-          lastName: personType === "1" ? "محمدی" : "تجارت نوین",
-          nid: nationalCode,
-          personType: Number(personType),
-          chequeList: [
-            {
-              clearingBankCode: "15",
-              clearingBranchCode: "1234",
-              clearingBranchName: "شعبه مرکزی",
-              clearedDate: "14030101",
-              clearedType: "2",
-              bouncedAtBranchName: "شعبه برگشت‌زننده",
-              customerType: "1",
-              idCheque: "99881234",
-              originBranchName: "شعبه افتتاح‌کننده",
-              amount: "1000000",
-              bankCode: "15",
-              bouncedAmount: "500000",
-              bouncedDate: "14021201",
-              dishonorReasons: ["402"],
-              bouncedAtBranchCode: "2211",
-              originBranchCode: "1100",
-              channelKind: "1",
-              currencyCode: "IRR",
-              currencyRate: "1",
-              deadlineDate: "14021101",
-              iban: "IR120170000000100123456001",
-              chequeSerialNumber: "0012345678",
-            },
-          ],
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/credit/v2/clients/{clientId}/clearedCheque",
+        query: {
+          nationalCode: String(normalizedNationalCode),
+          personType: String(personType),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "credit-v2-clients-client-id-cleared-cheque-get-cleared-cheque-get",
+        scope: "credit:cleared-cheque:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as ClearedChequeResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام چک‌های رفع سوء اثر شده. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام چک‌های رفع سوء اثر شده. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

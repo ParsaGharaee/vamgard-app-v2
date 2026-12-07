@@ -7,12 +7,20 @@ import { ResultView } from "./ResultView";
 import type { FinnotechService } from "@/src/lib/finnotech/types";
 import { validateAll } from "@/src/lib/finnotech/validate";
 import { inquireService } from "@/src/lib/finnotech/api-client";
+import { ServicePriceBar } from "@/src/components/pay/ServicePriceBar";
+import { useServiceActionGate } from "@/src/components/pay/useServiceActionGate";
+import { useLiveServicePrice } from "@/src/lib/useLiveServicePrice";
 
 export default function GenericInquiryFlow({ service }: { service: FinnotechService }) {
   const fields = useMemo(
     () => service.fields.filter((f) => f.kind !== "otp"),
     [service.fields]
   );
+  const price = useLiveServicePrice(service.id);
+  const { runWithGate, GateSheets, priceToman } = useServiceActionGate(price, service.title, {
+    serviceKey: service.id,
+    historyHref: `/services/${service.id}`,
+  });
   const [values, setValues] = useState<Record<string, string>>({});
   const [showErrors, setShowErrors] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -25,11 +33,7 @@ export default function GenericInquiryFlow({ service }: { service: FinnotechServ
   const setField = (name: string, v: string) =>
     setValues((prev) => ({ ...prev, [name]: v }));
 
-  const submit = async () => {
-    setError("");
-    setShowErrors(true);
-    if (Object.keys(fieldErrors).length) return;
-
+  const runInquiry = async () => {
     setLoading(true);
     try {
       const res = await inquireService(service.id, values);
@@ -44,6 +48,15 @@ export default function GenericInquiryFlow({ service }: { service: FinnotechServ
     } finally {
       setLoading(false);
     }
+  };
+
+  const submit = () => {
+    setError("");
+    setShowErrors(true);
+    if (Object.keys(fieldErrors).length) return;
+    runWithGate(() => {
+      void runInquiry();
+    });
   };
 
   const reset = () => {
@@ -83,9 +96,10 @@ export default function GenericInquiryFlow({ service }: { service: FinnotechServ
             {fields.length === 0 && (
               <p className="text-xs text-silver mb-4">این سرویس پارامتر ورودی ندارد.</p>
             )}
+            <ServicePriceBar priceToman={priceToman} serviceTitle={service.title} />
             <div className="mt-2">
               <VamButton loading={loading} onClick={submit}>
-                استعلام
+                پرداخت و استعلام
               </VamButton>
             </div>
           </div>
@@ -99,6 +113,7 @@ export default function GenericInquiryFlow({ service }: { service: FinnotechServ
           />
         )}
       </div>
+      {GateSheets}
     </div>
   );
 }

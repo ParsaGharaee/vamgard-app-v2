@@ -12,6 +12,8 @@ export type ServiceHistoryItem = {
   amountToman: number;
   summary: string;
   rows: HistoryExportRow[];
+  /** Local QA — excluded from any live/stats rollups. */
+  isTest?: boolean;
 };
 
 export type CreditHistoryPoint = {
@@ -52,52 +54,28 @@ function nowJalali() {
   }
 }
 
-const DEFAULT_SERVICE_HISTORY: ServiceHistoryItem[] = [
-  {
-    id: "hist-sample-1",
-    serviceId: "shahkar-verify",
-    title: "تطبیق شاهکار موبایل و کدملی",
-    href: "/services/shahkar-verify",
-    date: "۱۴۰۵/۰۸/۲۱ · ۱۲:۱۵",
-    amountToman: 15_000,
-    summary: "انطباق تایید شد",
-    rows: [
-      { label: "سرویس", value: "تطبیق شاهکار موبایل و کدملی" },
-      { label: "وضعیت انطباق", value: "تایید شده" },
-      { label: "تاریخ استعلام", value: "۱۴۰۵/۰۸/۲۱ · ۱۲:۱۵" },
-    ],
-  },
-  {
-    id: "hist-sample-2",
-    serviceId: "back-cheques",
-    title: "استعلام چک برگشتی",
-    href: "/services/back-cheques",
-    date: "۱۴۰۵/۰۸/۱۹ · ۰۹:۴۰",
-    amountToman: 25_000,
-    summary: "بدون چک برگشتی",
-    rows: [
-      { label: "سرویس", value: "استعلام چک برگشتی" },
-      { label: "تعداد چک برگشتی", value: "۰ فقره" },
-      { label: "تاریخ استعلام", value: "۱۴۰۵/۰۸/۱۹ · ۰۹:۴۰" },
-    ],
-  },
-];
-
 export function loadServiceHistory(): ServiceHistoryItem[] {
-  if (typeof window === "undefined") return DEFAULT_SERVICE_HISTORY;
+  if (typeof window === "undefined") return [];
   try {
     const raw = localStorage.getItem(SERVICE_HISTORY_KEY);
-    if (!raw) {
-      localStorage.setItem(
-        SERVICE_HISTORY_KEY,
-        JSON.stringify(DEFAULT_SERVICE_HISTORY),
-      );
-      return DEFAULT_SERVICE_HISTORY;
-    }
-    return JSON.parse(raw);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return DEFAULT_SERVICE_HISTORY;
+    return [];
   }
+}
+
+export function replaceServiceHistoryFromServer(items: ServiceHistoryItem[]) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(SERVICE_HISTORY_KEY, JSON.stringify(items));
+  window.dispatchEvent(new Event("vamgard-history"));
+}
+
+export function replaceCreditHistoryFromServer(points: CreditHistoryPoint[]) {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(CREDIT_HISTORY_KEY, JSON.stringify(points));
+  window.dispatchEvent(new Event("vamgard-history"));
 }
 
 export function addServiceHistory(
@@ -105,10 +83,19 @@ export function addServiceHistory(
 ) {
   if (typeof window === "undefined") return;
   const list = loadServiceHistory();
+  const test =
+    typeof process !== "undefined" &&
+    ["1", "true", "yes", "on"].includes(
+      String(process.env.NEXT_PUBLIC_APP_TEST_MODE || "")
+        .trim()
+        .toLowerCase(),
+    );
   const next: ServiceHistoryItem = {
     ...item,
     id: `hist-${Date.now()}`,
     date: nowJalali(),
+    isTest: test || item.isTest || undefined,
+    title: test && !item.title.startsWith("[تست]") ? `[تست] ${item.title}` : item.title,
   };
   localStorage.setItem(SERVICE_HISTORY_KEY, JSON.stringify([next, ...list]));
   window.dispatchEvent(new Event("vamgard-history"));

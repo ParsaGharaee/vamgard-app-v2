@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Package,
@@ -14,7 +14,8 @@ import {
   PostalTrackingCodeInput,
   isValidPostalTrackingCode,
 } from "../shared/inputs/PostalTrackingCodeInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface PostalEventDetail {
   id: string;
@@ -39,7 +40,7 @@ interface PostalInquiryResult {
 }
 
 const formatRial = (amount?: string) => {
-  const num = Number(amount);
+  const num = Number(toEnDigits(String(amount ?? "")));
   if (!num || Number.isNaN(num)) return "—";
   return `${fa(num.toLocaleString("en-US"))} ریال`;
 };
@@ -57,59 +58,33 @@ export default function PostalInquiryFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidPostalTrackingCode(trackingCode)) return;
+    const normalizedTrackingCode = toEnDigits(trackingCode || "").trim();
+    if (!isValidPostalTrackingCode(normalizedTrackingCode)) return;
 
     setLoading(true);
     try {
-      // GET /ecity/v2/clients/{clientId}/postalInquiry?trackingCode=${trackingCode}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-EYVH-20001700000",
-        trackId: "cf65bc2d-c1b3-4579-90bf-ac5ab6448741",
-        result: {
-          postType: "پیشتاز",
-          sourcePostOffice: "دفتر پیشخوان دولت 72162332",
-          source: "استان تهران، شهر منطقه ۱۴ پستی تهران",
-          destination: "استان تهران، شهر تهران",
-          senderName: "علی محمدی",
-          receiverName: "رضا کریمی",
-          sourcePostalCode: "1341666958",
-          destinationPostalCode: "1451844211",
-          weight: "425",
-          totalAmount: "291995",
-          details: [
-            {
-              id: "5",
-              date: "1403/05/31",
-              time: "14:39",
-              event: "مرسوله تحویل گیرنده گردیده است.",
-              postalNode: "تهران، منطقه ۱۷ پستی تهران، نقطه مبادله پستی منطقه ۱۷",
-            },
-            {
-              id: "4",
-              date: "1403/05/31",
-              time: "08:15",
-              event: "تحویل به نامه‌رسان جهت توزیع",
-              postalNode: "تهران، منطقه ۱۷ پستی تهران",
-            },
-            {
-              id: "1",
-              date: "1403/05/29",
-              time: "11:20",
-              event: "قبول مرسوله در دفتر مبدا",
-              postalNode: "دفتر پیشخوان دولت 72162332",
-            },
-          ],
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/ecity/v2/clients/{clientId}/postalInquiry",
+        query: {
+          trackingCode: String(normalizedTrackingCode),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "ecity-postal-inquiry-get",
+        scope: "ecity:postal-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as PostalInquiryResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام مرسوله پستی. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام مرسوله پستی. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

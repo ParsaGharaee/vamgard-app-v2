@@ -2,30 +2,39 @@
 
 import { useRef, useState } from "react";
 import { LoginSheet } from "@/src/components/auth/LoginSheet";
-import { PayOrWalletModal, tryDirectWalletSpend } from "./PayOrWalletModal";
+import { PayOrWalletModal } from "./PayOrWalletModal";
 import { loadSession } from "@/src/lib/session";
+import { getServicePriceToman } from "@/src/lib/servicePricing";
+import { addServiceHistory } from "@/src/lib/historyStore";
 
-export function useServiceActionGate(priceToman: number, serviceTitle: string) {
+type GateOptions = {
+  serviceKey?: string;
+  historyHref?: string;
+};
+
+/**
+ * Login → pay bottom-sheet → run action.
+ * Always shows PayOrWallet sheet (no silent wallet spend) so the user confirms payment.
+ */
+export function useServiceActionGate(
+  priceToman: number,
+  serviceTitle: string,
+  options: GateOptions = {},
+) {
+  const amount = priceToman > 0 ? priceToman : getServicePriceToman(options.serviceKey || "default");
   const [loginOpen, setLoginOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
 
-  const proceedPayment = () => {
-    if (tryDirectWalletSpend(priceToman, serviceTitle)) {
-      pendingAction.current?.();
-      pendingAction.current = null;
-    } else {
-      setPayOpen(true);
-    }
-  };
+  const openPaySheet = () => setPayOpen(true);
 
   const runWithGate = (action: () => void) => {
     pendingAction.current = action;
-    if (!loadSession().loggedIn) {
+    if (!loadSession().loggedIn || !loadSession().sessionToken) {
       setLoginOpen(true);
       return;
     }
-    proceedPayment();
+    openPaySheet();
   };
 
   const GateSheets = (
@@ -34,15 +43,30 @@ export function useServiceActionGate(priceToman: number, serviceTitle: string) {
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
         title={`ورود برای ${serviceTitle}`}
-        subtitle="برای ادامه و ثبت نتیجه استعلام در تاریخچه حساب، ابتدا وارد شوید."
-        onSuccess={() => proceedPayment()}
+        subtitle="برای پرداخت و ثبت نتیجه در حساب، ابتدا شماره موبایل را تأیید کنید."
+        onSuccess={() => {
+          setLoginOpen(false);
+          openPaySheet();
+        }}
       />
       <PayOrWalletModal
         open={payOpen}
         onClose={() => setPayOpen(false)}
-        amountToman={priceToman}
+        amountToman={amount}
         serviceTitle={serviceTitle}
         onPaid={() => {
+          setPayOpen(false);
+          addServiceHistory({
+            serviceId: options.serviceKey || "service",
+            title: serviceTitle,
+            href: options.historyHref || "/",
+            amountToman: amount,
+            summary: "پرداخت انجام شد — در حال استعلام",
+            rows: [
+              { label: "سرویس", value: serviceTitle },
+              { label: "مبلغ", value: `${amount.toLocaleString("en-US")} تومان` },
+            ],
+          });
           pendingAction.current?.();
           pendingAction.current = null;
         }}
@@ -50,5 +74,5 @@ export function useServiceActionGate(priceToman: number, serviceTitle: string) {
     </>
   );
 
-  return { runWithGate, GateSheets };
+  return { runWithGate, GateSheets, priceToman: amount };
 }

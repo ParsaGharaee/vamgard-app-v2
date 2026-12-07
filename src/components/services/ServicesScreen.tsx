@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 
 import { serviceFilters, serviceTopics } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
@@ -32,37 +31,29 @@ function getOneWordLabel(label: string): string {
   const clean = label.trim();
 
   if (clean === "همه") return "همه";
-
   if (clean.includes("بانک") || clean.includes("کارت") || clean.includes("شبا"))
     return "بانکی";
-
   if (clean.includes("چک") || clean.includes("صیاد")) return "چک";
-
   if (
     clean.includes("خودرو") ||
     clean.includes("پلاک") ||
     clean.includes("خلافی")
   )
     return "خودرو";
-
   if (
     clean.includes("هویت") ||
     clean.includes("احراز") ||
     clean.includes("ملی")
   )
     return "هویتی";
-
   if (
     clean.includes("اعتبار") ||
     clean.includes("تسهیلات") ||
     clean.includes("وام")
   )
     return "اعتبار";
-
   if (clean.includes("قبض") || clean.includes("قبوض")) return "قبوض";
-
   if (clean.includes("پست") || clean.includes("آدرس")) return "پستی";
-
   if (clean.includes("شرکت") || clean.includes("حقوقی")) return "حقوقی";
 
   const stripped = clean
@@ -76,8 +67,6 @@ function getOneWordLabel(label: string): string {
 }
 
 export function ServicesScreen({ go }: ScreenProps) {
-  const searchParams = useSearchParams();
-
   const [activeFilter, setActiveFilter] = useState<string>("همه");
 
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -132,6 +121,7 @@ export function ServicesScreen({ go }: ScreenProps) {
   }, [searchParams, activeFilter]);
 
   // مدیریت جمع شدن نوار دسته‌بندی هنگام اسکرول
+
   useEffect(() => {
     const scroller = rootRef.current?.closest("main");
     const bar = filterBarRef.current;
@@ -157,9 +147,7 @@ export function ServicesScreen({ go }: ScreenProps) {
       });
     };
 
-    scroller.addEventListener("scroll", onScroll, {
-      passive: true,
-    });
+    scroller.addEventListener("scroll", onScroll, { passive: true });
 
     return () => {
       cancelAnimationFrame(rafId);
@@ -190,44 +178,20 @@ export function ServicesScreen({ go }: ScreenProps) {
               return (
                 <button
                   key={f.id}
-                  onClick={() => {
-                    setActiveFilter(f.id);
-
-                    const url = new URL(window.location.href);
-
-                    if (f.id === "همه") {
-                      url.searchParams.delete("topic");
-                    } else {
-                      url.searchParams.set("topic", f.id);
-                    }
-
-                    url.searchParams.delete("service");
-
-                    window.history.replaceState(
-                      null,
-                      "",
-                      `${url.pathname}${url.search}`,
-                    );
-                  }}
+                  onClick={() => setActiveFilter(f.id)}
                   className={`
-                    shrink-0 flex w-[72px] h-[72px]
-                    flex-col items-center justify-center rounded-2xl
+                    shrink-0 flex w-[72px] h-[72px] flex-col items-center justify-center rounded-2xl
                     transition-[height,border-radius] duration-200 ease-out
-                    group-data-[compact=true]:h-9
-                    group-data-[compact=true]:rounded-xl
+                    group-data-[compact=true]:h-9 group-data-[compact=true]:rounded-xl
                     ${active ? "bg-brand text-white" : "surface text-ink"}
                   `}
                 >
                   <div
                     className="
-                      mb-1 grid h-7 w-7 shrink-0
-                      place-items-center overflow-hidden
-                      transition-[height,margin,opacity,transform]
-                      duration-200 ease-out
-                      group-data-[compact=true]:mb-0
-                      group-data-[compact=true]:h-0
-                      group-data-[compact=true]:scale-75
-                      group-data-[compact=true]:opacity-0
+                      mb-1 grid h-7 w-7 shrink-0 place-items-center overflow-hidden
+                      transition-[height,margin,opacity,transform] duration-200 ease-out
+                      group-data-[compact=true]:mb-0 group-data-[compact=true]:h-0
+                      group-data-[compact=true]:scale-75 group-data-[compact=true]:opacity-0
                     "
                   >
                     <Image
@@ -259,15 +223,13 @@ export function ServicesScreen({ go }: ScreenProps) {
           <section key={topic.id} className="mx-4 mt-5 scroll-mt-20">
             <h2 className="mb-4 flex items-center gap-2.5 text-[14px] font-extrabold">
               <span className="h-4 w-1 shrink-0 rounded-full bg-brand" />
-
               <span>{topic.title}</span>
-
               <span className="mr-auto text-[10px] font-semibold text-silver">
                 {topic.services.length} سرویس
               </span>
             </h2>
 
-            {/* کارت‌های سرویس */}
+            {/* کارت‌های سرویس با ارتفاع یکدست و تراز ثابت آیکون */}
             <div className="grid grid-cols-4 gap-2.5">
               {topic.services.map((srv) => {
                 const selected = searchParams.get("service") === srv.id;

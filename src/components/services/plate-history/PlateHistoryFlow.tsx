@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Car,
@@ -20,7 +20,8 @@ import {
   toFinnotechPlateNumber,
   type CarPlateValue,
 } from "../shared/inputs/CarPlateInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface PlateHistoryItem {
   vehicleSystem: string;
@@ -54,51 +55,39 @@ export default function PlateHistoryFlow() {
     setShowFormErrors(true);
 
     if (
-      !isValidNationalCode(nationalId) ||
-      !isValidMobile(mobile) ||
+      !isValidNationalCode(toEnDigits(nationalId || "").trim()) ||
+      !isValidMobile(toEnDigits(mobile || "").trim()) ||
       !isValidCarPlate(plate)
     ) {
       return;
     }
 
     const finnotechPlate = toFinnotechPlateNumber(plate);
+    const normalizedNationalId = toEnDigits(nationalId || "").trim();
+    const normalizedMobile = toEnDigits(mobile || "").trim();
     setLoading(true);
     try {
-      // GET /vehicle/v2/clients/{clientId}/plateNumberHistory?nationalId=${nationalId}&mobile=${mobile}&plateNumber=${finnotechPlate}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-VHPD-20000500000",
-        trackId: "dece6d37-297f-429f-moho-f6eb106ff6ee",
-        result: {
-          plateHistory: [
-            {
-              vehicleSystem: "پژو",
-              vehicleType: "207i",
-              installDate: "1400/01/15",
-              detachDate: "",
-              vehicleModel: "1400",
-            },
-            {
-              vehicleSystem: "پژو",
-              vehicleType: "206",
-              installDate: "1378/02/05",
-              detachDate: "1400/01/11",
-              vehicleModel: "1377",
-            },
-          ],
-          plateStatus: "دارای مالک - نصب بر روی وسیله",
-          tracePlate: "10100100101001",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/vehicle/v2/clients/{clientId}/plateNumberHistory",
+        query: {
+          nationalId: String(normalizedNationalId),
+          mobile: String(normalizedMobile),
+          plateNumber: String(finnotechPlate),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "vehicle-plate-number-history-get",
+        scope: "vehicle:plate-number-history:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as PlateHistoryResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام تاریخچه پلاک. لطفاً مجدداً تلاش کنید."
+        e instanceof Error ? e.message : "خطا در استعلام تاریخچه پلاک. لطفاً مجدداً تلاش کنید.",
       );
     } finally {
       setLoading(false);

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Droplets,
@@ -18,7 +18,8 @@ import {
   isValidBillParameter,
   type BillType,
 } from "../shared/inputs/BillParameterInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface BillDetailResult {
   Amount: string;
@@ -58,7 +59,7 @@ const AMOUNT_FIELDS = new Set([
 ]);
 
 const formatRial = (amount?: string) => {
-  const num = Number(amount);
+  const num = Number(toEnDigits(String(amount ?? 0)));
   if (!num || num === 0) return "صفر ریال";
   return `${fa(num.toLocaleString("en-US"))} ریال`;
 };
@@ -77,48 +78,43 @@ export default function BillDetailFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidBillParameter(parameter)) return;
+    const normalizedParameter = toEnDigits(parameter || "").trim();
+    if (!isValidBillParameter(normalizedParameter)) return;
 
     setLoading(true);
     try {
-      // GET /billing/v2/clients/{clientId}/detailBillingInquiry?type=...&parameter=...
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "561e5d7a-af5a-4e99-8a32-ce0d9be94019",
-        result: {
-          Amount: "590000",
-          BillId: "9030635704127",
-          PayId: "59010572",
-          Date: "1401/07/03",
-          Info: {
-            CompanyName: "توزیع نیروی برق تهران بزرگ",
-            CustomerName: "سیدمحمدرضا گلزار",
-            CustomerFamily: "",
-            CustomerType: "حقیقی",
-            Address: "خواجه عبدالله انصاری ابوذرغفاری شمالی",
-            PostalCode: "1236598127",
-            FileNumber: "656379",
-            ComputerPassword: "23569741",
-            IdentificationNumber: "30226984",
-            TariffType: "خانگی",
-            Phase: "1",
-            Amper: "15",
-            VoltageType: "ثانویه",
-            ContractDemand: "3",
-            ConsumptionDebtAmount: "0",
-            OtherDebtAmount: "0",
-            BranchDebtAmount: "0",
-          },
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/billing/v2/clients/{clientId}/detailBillingInquiry",
+        query: {
+          type: String(billType),
+          parameter: String(normalizedParameter),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "billing-detail-inquiry-cc-get",
+        scope: "billing:cc-inquiry-detail:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult({
+        Amount: String(payload.Amount ?? payload.amount ?? "0"),
+        BillId: String(payload.BillId ?? payload.billId ?? "—"),
+        PayId: String(payload.PayId ?? payload.payId ?? "—"),
+        Date: String(payload.Date ?? payload.date ?? ""),
+        Info:
+          payload.Info && typeof payload.Info === "object"
+            ? payload.Info
+            : payload.info && typeof payload.info === "object"
+              ? payload.info
+              : undefined,
+      });
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام قبض. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در استعلام قبض. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

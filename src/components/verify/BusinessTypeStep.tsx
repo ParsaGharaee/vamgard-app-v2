@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { BadgeCheck, Building2, Check, MoreHorizontal, Store, type LucideIcon } from "lucide-react";
 import { VamButton } from "@/src/components/services/shared";
-import type { BusinessType, StepProps } from "../types";
+import type { BusinessType, StepProps } from "@/src/components/verify/types";
 
 const OPTIONS: { id: BusinessType; title: string; icon: LucideIcon }[] = [
   { id: "company", title: "شرکت", icon: Building2 },

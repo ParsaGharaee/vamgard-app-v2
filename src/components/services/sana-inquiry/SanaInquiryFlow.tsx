@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Scale,
@@ -15,6 +15,7 @@ import {
 } from "../shared/inputs/NationalCodeInput";
 import { LegalIdInput, isValidLegalId } from "../shared/inputs/LegalIdInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 type IdType = "1" | "2";
 
@@ -51,27 +52,37 @@ export default function SanaInquiryFlow() {
 
     setLoading(true);
     try {
-      // GET /kyc/v2/clients/{clientId}/cc/sanaInquiry?idCode=${idCode}&idType=${idType}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KCKZ-20003700000",
-        trackId: "cc_sana_inquiry_trackId",
-        result: {
-          registered: "true" as const,
-          message:
-            "کد شناسایی وارد شده در قوه قضائیه (سامانه ثنا) احراز شده است.",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/kyc/v2/clients/{clientId}/cc/sanaInquiry",
+        query: {
+          idCode: String(idCode),
+          idType: String(idType),
         },
-        status: "DONE",
-      };
+      });
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
 
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult({
+        registered:
+          payload.registered ??
+          payload.isRegistered ??
+          payload.status ??
+          false,
+        message: String(payload.message || payload.description || ""),
+      });
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام ثبت‌نام سامانه ثنا. لطفاً مجدداً تلاش کنید."
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام ثبت‌نام سامانه ثنا. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }

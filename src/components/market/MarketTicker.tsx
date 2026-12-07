@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ChartNoAxesCombined,
@@ -9,7 +10,8 @@ import {
 } from "lucide-react";
 
 import { fa } from "@/src/lib/format";
-import { MOCK_MARKET_ITEMS } from "@/src/lib/market/mock-data";
+import { MOCK_MARKET_ITEMS, type MarketItem } from "@/src/lib/market/mock-data";
+import { fetchLiveMarketData } from "@/src/lib/market/live";
 import { MarketAssetIcon } from "./MarketAssetIcon";
 
 const marketCards = [
@@ -22,11 +24,22 @@ const formatPrice = (n: number) => fa(n.toLocaleString("en-US"));
 
 export function MarketTicker() {
   const router = useRouter();
+  const [items, setItems] = useState<MarketItem[]>(MOCK_MARKET_ITEMS);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLiveMarketData().then((data) => {
+      if (!cancelled && data.items?.length) setItems(data.items);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   return (
     <div className="mt-3 mb-4 grid grid-cols-2 gap-2 px-4">
       {marketCards.map((card) => {
-        const item = MOCK_MARKET_ITEMS.find((price) => price.id === card.id);
+        const item = items.find((price) => price.id === card.id);
         if (!item) return null;
 
         const positive = item.change >= 0;
@@ -70,7 +83,6 @@ export function MarketTicker() {
         );
       })}
 
-      {/* مشاهده همه */}
       <button
         type="button"
         onClick={() => router.push("/market")}
@@ -81,9 +93,7 @@ export function MarketTicker() {
             <ChartNoAxesCombined size={17} />
           </span>
           <div className="min-w-0">
-            <div className="truncate text-[11px] font-extrabold">
-              مشاهده همه
-            </div>
+            <div className="truncate text-[11px] font-extrabold">مشاهده همه</div>
             <div className="truncate text-[9px] text-silver">ارز، طلا و سکه</div>
           </div>
         </div>

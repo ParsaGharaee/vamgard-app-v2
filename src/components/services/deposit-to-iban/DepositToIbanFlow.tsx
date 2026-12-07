@@ -14,7 +14,8 @@ import {
   DepositNumberInput,
   isValidDepositNumber,
 } from "../shared/inputs/DepositNumberInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface DepositToIbanResult {
   deposit: string;
@@ -76,34 +77,27 @@ export default function DepositToIbanFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!bankCode || !isValidDepositNumber(deposit)) return;
+    const normalizedDeposit = toEnDigits(deposit || "").trim();
+    if (!bankCode || !isValidDepositNumber(normalizedDeposit)) return;
 
     setLoading(true);
     try {
-      // GET /facility/v2/clients/{clientId}/depositToIban?bankCode=${bankCode}&deposit=${deposit}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const selectedBank =
-        BANK_OPTIONS.find((b) => b.value === bankCode)?.label ?? "بانک سپه";
-
-      const mockResponse = {
-        responseCode: "FN-FYFH-20000600000",
-        trackId: "f4e0457a-5f55-4d5c-8428-f8474f38b6cf",
-        result: {
-          deposit,
-          accountStatus: "02",
-          bankName: selectedBank,
-          iban: "IR480150000001071333715508",
-          depositOwners: "محمد حسامی",
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/facility/v2/clients/{clientId}/depositToIban",
+        query: { bankCode: String(bankCode), deposit: String(normalizedDeposit) },
+        serviceId: "facility-deposit-to-iban-get",
+        scope: "facility:cc-deposit-iban:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as DepositToIbanResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در تبدیل شماره حساب به شبا. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(e instanceof Error ? e.message : "خطا در تبدیل شماره حساب به شبا.");
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,9 @@
-import { notFound } from "next/navigation";
 import { loans } from "@/src/components/loans/data";
 import { LoanDetailScreen } from "@/src/components/loans/detail/LoanDetailScreen";
+
+/** Allow any live vamgard.org loan slug, not only the offline demo ids. */
+export const dynamicParams = true;
+export const dynamic = "force-dynamic";
 
 export function generateStaticParams() {
   return loans.map((l) => ({ id: l.id }));
@@ -8,7 +11,6 @@ export function generateStaticParams() {
 
 export default async function LoanPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const loan = loans.find((l) => l.id === id);
-  if (!loan) notFound();
-  return <LoanDetailScreen loan={loan} />;
+  const fallbackLoan = loans.find((l) => l.id === id);
+  return <LoanDetailScreen loanId={id} fallbackLoan={fallbackLoan} />;
 }

@@ -8,10 +8,12 @@ export const LegalIdInput = ({
   value,
   onChange,
   showErrors,
+  label = "شناسه ملی شخص حقوقی",
 }: {
   value: string;
   onChange: (v: string) => void;
   showErrors?: boolean;
+  label?: string;
 }) => {
   const valid = isValidLegalId(value);
   const errorMsg =
@@ -19,7 +21,7 @@ export const LegalIdInput = ({
 
   return (
     <BaseNumericInput
-      label="شناسه ملی شخص حقوقی"
+      label={label}
       icon={Building2}
       placeholder="مثال: 10101234567"
       value={value}

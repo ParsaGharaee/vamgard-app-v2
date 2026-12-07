@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -21,7 +21,8 @@ import {
   toFinnotechPlateNumber,
   type CarPlateValue,
 } from "../shared/inputs/CarPlateInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface ThirdPartyInsuranceResult {
   carGroupCode: number;
@@ -62,47 +63,34 @@ export default function ThirdPartyInsuranceFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidNationalCode(nationalCode) || !isValidCarPlate(plate)) return;
+    const normalizedNationalCode = toEnDigits(nationalCode || "").trim();
+    if (!isValidNationalCode(normalizedNationalCode) || !isValidCarPlate(plate)) return;
 
     const finnotechPlate = toFinnotechPlateNumber(plate);
     setLoading(true);
     try {
-      // GET /kyc/v2/clients/{clientId}/thirdPartyInsuranceInquiry?nationalCode=${nationalCode}&plateNumber=${finnotechPlate}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KCSY-20003000000",
-        trackId: "trackId-98421",
-        result: {
-          carGroupCode: 2,
-          companyCode: "2",
-          companyName: "بیمه ایران",
-          countLossAmount: 0,
-          cylCnt: 4,
-          damageTypes: [],
-          disFnYrNum: "3",
-          disFnYrPrcnt: "15",
-          endDate: "1405/12/14",
-          issueDate: "1404/12/13",
-          mapUsageName: "شخصی",
-          mapVehicleSystemName: "رانا",
-          modelCii: 1400,
-          plk1: Number(plate.p1),
-          plk2: 7,
-          plk3: Number(plate.p2),
-          plkSrl: Number(plate.code),
-          thirdPolicyCode: 16026006945,
-          vin: "VIN050400N2267007",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/kyc/v2/clients/{clientId}/thirdPartyInsuranceInquiry",
+        query: {
+          nationalCode: String(normalizedNationalCode),
+          plateNumber: String(finnotechPlate),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "kyc-third-party-insurance-inquiry",
+        scope: "kyc:thirdParty-insurance-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as ThirdPartyInsuranceResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام سوابق بیمه‌نامه شخص ثالث. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام سوابق بیمه‌نامه شخص ثالث. لطفاً مجدداً تلاش کنید.",
       );
     } finally {
       setLoading(false);

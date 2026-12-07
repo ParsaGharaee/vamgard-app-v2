@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   User,
@@ -17,7 +17,8 @@ import {
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
 import { LegalIdInput, isValidLegalId } from "../shared/inputs/LegalIdInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 type PersonType = "1" | "2";
 type ChequeType = "1" | "2" | "3";
@@ -83,49 +84,37 @@ export default function SayadTransfersChainFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidSayadId(sayadId) || !isIdValid) return;
+    const normalizedSayadId = toEnDigits(sayadId || "").trim();
+    const normalizedIdCode = toEnDigits(idCode || "").trim();
+    if (!isValidSayadId(normalizedSayadId) || !isIdValid) return;
 
     setLoading(true);
     try {
-      // POST /credit/v2/clients/{clientId}/sayadTransfersChainInquiry
-      // Body: { sayadId, chequeType, idCode }
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-CTKZ-20003200000",
-        trackId: "cf1da6d1-8775-406a-moho-48228891bdd0",
-        result: {
-          chain: [
-            {
-              roleType: 1,
-              customers: [
-                {
-                  name: "یعقوب یعقوبی",
-                  idCode: idCode,
-                  idType: Number(personType),
-                },
-              ],
-            },
-            {
-              roleType: 2,
-              customers: [
-                {
-                  name: "شرکت تجارت گستر پارس",
-                  idCode: "10101234567",
-                  idType: 2,
-                },
-              ],
-            },
-          ],
+      const live = await inquireRaw({
+        method: "POST",
+        path: "/credit/v2/clients/{clientId}/sayadTransfersChainInquiry",
+        body: {
+          sayadId: String(normalizedSayadId),
+          chequeType: String(chequeType),
+          idCode: String(normalizedIdCode),
+          idType: String(personType),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "credit-v2-clients-client-id-sayad-transfers-chain-inquiry-post-inquiry-post",
+        scope: "credit:sayad-transfers-chain-inquiry:post",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as TransfersChainResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام زنجیره انتقالات چک. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام زنجیره انتقالات چک. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }
