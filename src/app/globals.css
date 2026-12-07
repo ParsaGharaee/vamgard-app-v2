@@ -354,3 +354,10 @@
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
+/* احترام به کاربرانی که انیمیشن را غیرفعال کرده‌اند */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -60,14 +60,17 @@ export default function MarketPage() {
   };
 
   return (
-    <div className="app-bg relative mx-auto flex h-screen max-w-[430px] flex-col overflow-hidden text-ink sm:shadow-[0_0_60px_rgba(8,123,255,.25)]">
+    <div className="app-bg relative mx-auto flex h-screen max-w-[430px] flex-col overflow-hidden text-[#18222D] sm:shadow-[0_0_60px_rgba(8,123,255,.25)]">
       <ServiceHeader title="بازار ارز، طلا و سکه" />
 
       <div className="px-4 pt-3 space-y-2.5">
         {/* نوار زمان بروزرسانی */}
         <div className="flex items-center justify-between text-[11px] text-silver">
           <span>
-            آخرین بروزرسانی: <strong className="text-ink">{formatTime(data.updatedAt)}</strong>
+            آخرین بروزرسانی:{" "}
+            <strong className="text-[#18222D]">
+              {formatTime(data.updatedAt)}
+            </strong>
           </span>
           <button
             type="button"
@@ -127,7 +130,8 @@ export default function MarketPage() {
         )}
 
         <p className="pt-2 text-center text-[10px] text-silver">
-          تعداد {fa(filteredItems.length)} دارایی نمایش داده شده است · روی هر مورد برای مشاهده نمودار کلیک کنید.
+          تعداد {fa(filteredItems.length)} دارایی نمایش داده شده است · روی هر
+          مورد برای مشاهده نمودار کلیک کنید.
         </p>
       </main>
 

@@ -8,6 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { serviceFilters, serviceTopics } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
 import { TitleBar } from "../layout/TitleBar";
+import { isVerified } from "../verify/verifyApi";
 
 // مسیر آیکون دسته‌بندی‌ها
 function getTopicIcon(topicId: string): string {
@@ -81,7 +82,9 @@ export function ServicesScreen({ go }: ScreenProps) {
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
-
+  // داخل ServicesScreen، کنار بقیه stateها
+  const [verified, setVerified] = useState(false);
+  useEffect(() => setVerified(isVerified()), []); // بعد از mount تا hydration به‌هم نخوره
   // دریافت دسته و سرویس انتخاب‌شده از URL
   useEffect(() => {
     const topic = searchParams.get("topic");
@@ -268,31 +271,21 @@ export function ServicesScreen({ go }: ScreenProps) {
             <div className="grid grid-cols-4 gap-2.5">
               {topic.services.map((srv) => {
                 const selected = searchParams.get("service") === srv.id;
+                const href =
+                  srv.requiresAuth && !verified
+                    ? `/ehraz?next=${encodeURIComponent(srv.href)}`
+                    : srv.href;
 
-                return (
-                  <Link
-                    key={srv.id}
-                    id={`service-${srv.id}`}
-                    href={srv.href}
-                    className={`
-                      surface group relative flex
-                      h-[94px] min-w-0 flex-col
-                      items-center justify-start gap-1.5
-                      rounded-2xl px-1.5 pt-2.5 pb-2
-                      transition-all duration-200
-                      hover:border-brand/30
-                      active:scale-[0.96]
-                      ${selected ? "border-brand/50 bg-brand/5" : ""}
-                    `}
-                  >
-                    {/* آیکون اختصاصی سرویس */}
-                    <div
-                      className="
-                        relative grid h-10 w-10 shrink-0
-                        place-items-center transition-transform
-                        duration-200 group-hover:-translate-y-0.5
-                      "
-                    >
+                const cardClass = `
+    surface group relative flex h-[94px] min-w-0 flex-col
+    items-center justify-start gap-1.5 rounded-2xl px-1.5 pt-2.5 pb-2
+    transition-all duration-200
+    ${selected ? "border-brand/50 bg-brand/5" : ""}
+  `;
+
+                const inner = (
+                  <>
+                    <div className="relative grid h-10 w-10 shrink-0 place-items-center transition-transform duration-200 group-hover:-translate-y-0.5">
                       <Image
                         src={getServiceIcon(srv.id)}
                         alt={srv.t}
@@ -302,13 +295,38 @@ export function ServicesScreen({ go }: ScreenProps) {
                         className="h-full w-full object-contain"
                       />
                     </div>
-
-                    {/* عنوان سرویس */}
                     <div className="flex h-[28px] w-full items-center justify-center">
                       <span className="line-clamp-2 text-center text-[10px] font-bold leading-[14px] [text-wrap:balance]">
                         {srv.t}
                       </span>
                     </div>
+                  </>
+                );
+
+                if (!srv.isActive) {
+                  return (
+                    <div
+                      key={srv.id}
+                      id={`service-${srv.id}`}
+                      aria-disabled="true"
+                      className={`${cardClass} cursor-not-allowed opacity-50 grayscale`}
+                    >
+                      {inner}
+                      <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 rounded-full bg-ink px-1.5 py-0.5 text-[8px] font-bold text-white">
+                        به‌زودی
+                      </span>
+                    </div>
+                  );
+                }
+
+                return (
+                  <Link
+                    key={srv.id}
+                    id={`service-${srv.id}`}
+                    href={href}
+                    className={`${cardClass} hover:border-brand/30 active:scale-[0.96]`}
+                  >
+                    {inner}
                   </Link>
                 );
               })}
