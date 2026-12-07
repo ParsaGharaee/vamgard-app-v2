@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { gatewayKey } from "@/src/lib/gateway-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,10 +12,10 @@ function upstreamBase() {
 }
 
 async function proxy(req: NextRequest, pathSegments: string[]) {
-  const key = process.env.VAMGARD_GATEWAY_KEY?.trim();
+  const key = gatewayKey().trim();
   if (!key) {
     return NextResponse.json(
-      { ok: false, error: "gateway_key_missing", hint: "Set VAMGARD_GATEWAY_KEY in .env.local" },
+      { ok: false, error: "gateway_key_missing", hint: "Set VAMGARD_GATEWAY_KEY in .env.development or .env.local" },
       { status: 503 },
     );
   }
