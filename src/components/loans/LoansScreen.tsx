@@ -8,6 +8,7 @@ import { BANKS, type BankKey } from "@/src/lib/constants/banks";
 import { TitleBar } from "../layout/TitleBar";
 import { brandGradient } from "@/src/lib/styles";
 import { Ic, LottieSlot } from "../ui";
+import Image from "next/image";
 
 const API_URL = `${(process.env.NEXT_PUBLIC_VAMGARD_API || "https://vamgard.org").replace(/\/$/, "")}/api/v1/loans`;
 
@@ -61,7 +62,10 @@ function toLoanItem(x: any): Loan {
   const maxAmount = Number(x?.MaxAmount ?? x?.maxAmount ?? x?.amount ?? 0);
   const rate = Number(x?.InterestRate ?? x?.interestRate ?? 0);
   const months = Number(x?.RepaymentMonths ?? x?.repaymentMonths ?? 12) || 12;
-  const monthly = maxAmount > 0 ? Math.max(1, Math.round((maxAmount * (1 + rate / 100)) / months)) : 0;
+  const monthly =
+    maxAmount > 0
+      ? Math.max(1, Math.round((maxAmount * (1 + rate / 100)) / months))
+      : 0;
 
   return {
     id: String(x?.Slug ?? x?.slug ?? x?.Id ?? x?.id ?? ""),
@@ -89,9 +93,11 @@ export function LoansScreen({ go }: ScreenProps) {
         const res = await fetch(API_URL, { cache: "no-store" });
         if (!res.ok) throw new Error("status");
         const data = await res.json();
-        const items = Array.isArray(data) ? data : data?.data ?? data?.loans;
+        const items = Array.isArray(data) ? data : (data?.data ?? data?.loans);
         if (!cancelled && Array.isArray(items) && items.length > 0) {
-          const mapped = items.map(toLoanItem).filter((l) => Boolean(l.id && l.t));
+          const mapped = items
+            .map(toLoanItem)
+            .filter((l) => Boolean(l.id && l.t));
           if (mapped.length > 0) setLoans(mapped);
           setApiNote(null);
         }
@@ -111,18 +117,43 @@ export function LoansScreen({ go }: ScreenProps) {
   return (
     <>
       <TitleBar title="وام‌ها" go={go} />
-      <div className={`mx-4 mt-5 flex items-center justify-between rounded-3xl ${brandGradient} p-5 shadow-lg shadow-brand/30`}>
-        <div className="text-right"><div className="text-xl font-extrabold leading-8">وام مناسبت را پیدا کن</div><p className="mt-1 text-xs text-white/85">شرایط و اقساط را مقایسه کن و درخواست بده</p></div>
-        <LottieSlot name="coins" size={72} fallback={<Ic n="coins" size={64} />} />
+      <div
+        className={`mx-4 mt-5 flex items-center justify-between rounded-3xl ${brandGradient} p-5 shadow-lg shadow-brand/30`}
+      >
+        <div className="text-right">
+          <div className="text-xl font-extrabold leading-8">
+            وام مناسبت را پیدا کن
+          </div>
+          <p className="mt-1 text-xs text-white/85">
+            شرایط و اقساط را مقایسه کن و درخواست بده
+          </p>
+        </div>
+        <Image
+          src="/icons/loan-icon.png"
+          alt=""
+          width={100}
+          height={100}
+          unoptimized
+          priority
+          className="h-[100px] w-[100px] shrink-0"
+        />
       </div>
 
       {apiNote && (
-        <p className="mx-4 mt-2 text-center text-[10px] text-silver">{apiNote}</p>
+        <p className="mx-4 mt-2 text-center text-[10px] text-silver">
+          {apiNote}
+        </p>
       )}
 
       <div className="mt-4 pb-3.5 flex gap-2 overflow-x-auto px-4 no-scrollbar">
         {loanCategories.map((c) => (
-          <button key={c} onClick={() => setCat(c)} className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${cat === c ? "bg-brand text-white" : "surface text-silver"}`}>{c}</button>
+          <button
+            key={c}
+            onClick={() => setCat(c)}
+            className={`shrink-0 rounded-full px-4 py-2 text-sm font-bold ${cat === c ? "bg-brand text-white" : "surface text-silver"}`}
+          >
+            {c}
+          </button>
         ))}
       </div>
 
@@ -132,7 +163,9 @@ export function LoansScreen({ go }: ScreenProps) {
             key={l.id || l.t}
             loan={l}
             requested={sent.includes(l.t)}
-            onRequest={() => setSent((s) => (s.includes(l.t) ? s : [...s, l.t]))}
+            onRequest={() =>
+              setSent((s) => (s.includes(l.t) ? s : [...s, l.t]))
+            }
           />
         ))}
       </div>
