@@ -4,7 +4,12 @@ import { syncWalletFromGateway } from "@/src/lib/walletLive";
 import { replaceServiceHistoryFromServer, replaceCreditHistoryFromServer } from "@/src/lib/historyStore";
 import { isAppTestMode } from "@/src/lib/appTestMode";
 import { seedServicePrices } from "@/src/lib/servicePricing";
-import { loadPersonProfile, patchPersonProfile } from "@/src/lib/profileIdentity";
+import {
+  FINNOTECH_CLIENT_NID,
+  loadPersonProfile,
+  patchPersonProfile,
+  scrubClientNidFromSession,
+} from "@/src/lib/profileIdentity";
 
 function faDate(iso?: string | null) {
   if (!iso) return "—";
@@ -76,6 +81,7 @@ export async function syncAccountFromGateway(): Promise<{ ok: boolean }> {
     seedServicePrices(pricingRes.data.prices);
   }
 
+  scrubClientNidFromSession();
   const next = { ...loadSession(), loggedIn: true as const };
 
   if (profileRes.ok) {
@@ -96,10 +102,20 @@ export async function syncAccountFromGateway(): Promise<{ ok: boolean }> {
     next.city = u.city || profileRes.data.city || undefined;
     next.job = u.job || profileRes.data.job || undefined;
     // Never keep another visitor's local NID — server (then this-mobile vault) only.
+    // Also never accept Finnotech client company NID as a person identity.
+    const rawServerNid = String(
+      u.nationalCode || profileRes.data.nationalCode || "",
+    ).replace(/\D/g, "");
     const serverNid =
-      u.nationalCode || profileRes.data.nationalCode || undefined;
+      rawServerNid && rawServerNid !== FINNOTECH_CLIENT_NID
+        ? rawServerNid
+        : undefined;
     const vault = loadPersonProfile(next.mobile);
-    next.nationalCode = serverNid || vault.nationalCode || undefined;
+    const vaultNid =
+      vault.nationalCode && vault.nationalCode !== FINNOTECH_CLIENT_NID
+        ? vault.nationalCode
+        : undefined;
+    next.nationalCode = serverNid || vaultNid || undefined;
     if (serverNid || next.city || next.job || next.name) {
       patchPersonProfile(next.mobile, {
         nationalCode: next.nationalCode,

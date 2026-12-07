@@ -3,6 +3,9 @@ import { loadSession, saveSession, type AppUser } from "@/src/lib/session";
 
 const VAULT_KEY = "vamgard_person_profiles_v1";
 
+/** Finnotech *client* company NID — must never become a person's profile national code. */
+export const FINNOTECH_CLIENT_NID = "0019849583";
+
 export type PersonProfile = {
   nationalCode?: string;
   name?: string;
@@ -22,7 +25,20 @@ export function mobileKey(mobile?: string | null): string | null {
 
 export function normalizeNationalCode(raw?: string | null): string | null {
   const digits = String(raw || "").replace(/\D/g, "");
-  return /^\d{10}$/.test(digits) ? digits : null;
+  if (!/^\d{10}$/.test(digits)) return null;
+  // Never treat the Finnotech client NID as a user identity.
+  if (digits === FINNOTECH_CLIENT_NID) return null;
+  return digits;
+}
+
+export function scrubClientNidFromSession() {
+  const session = loadSession();
+  if (!session.nationalCode) return;
+  if (String(session.nationalCode).replace(/\D/g, "") !== FINNOTECH_CLIENT_NID) return;
+  saveSession({ ...session, nationalCode: undefined });
+  if (session.mobile) {
+    patchPersonProfile(session.mobile, { nationalCode: undefined });
+  }
 }
 
 function readVault(): VaultMap {
@@ -52,11 +68,15 @@ export function patchPersonProfile(mobile: string | null | undefined, patch: Per
   const key = mobileKey(mobile);
   if (!key) return;
   const map = readVault();
-  map[key] = {
+  const next: PersonProfile = {
     ...map[key],
     ...patch,
     updatedAt: new Date().toISOString(),
   };
+  // Explicit clear — undefined must remove the field, not leave a stale vault value.
+  if ("nationalCode" in patch && !patch.nationalCode) delete next.nationalCode;
+  if (next.nationalCode === FINNOTECH_CLIENT_NID) delete next.nationalCode;
+  map[key] = next;
   writeVault(map);
 }
 
@@ -82,7 +102,15 @@ export async function rememberPersonNationalCode(
   },
 ): Promise<{ ok: boolean; reason?: string }> {
   const nid = normalizeNationalCode(nationalCode);
-  if (!nid) return { ok: false, reason: "invalid_nid" };
+  if (!nid) {
+    return {
+      ok: false,
+      reason:
+        String(nationalCode || "").replace(/\D/g, "") === FINNOTECH_CLIENT_NID
+          ? "client_nid"
+          : "invalid_nid",
+    };
+  }
 
   const session = loadSession();
   const accountMobile = mobileKey(session.mobile);

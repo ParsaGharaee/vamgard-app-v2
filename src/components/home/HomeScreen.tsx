@@ -12,7 +12,7 @@ import {
 } from "@/src/lib/session";
 
 import { BannerDeck } from "./BannerDeck";
-import { quickActions, suggestedLoans } from "./data";
+import { quickActions } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
 import { Bank, Ic, Section } from "../ui";
 import { fa } from "@/src/lib/format";
@@ -20,6 +20,8 @@ import { BANKS } from "@/src/lib/constants/banks";
 import { CreditGauge } from "../credit/CreditGauge";
 import { MarketTicker } from "../market/MarketTicker";
 import { VipBanner } from "./VipBanner";
+import { fetchFeaturedSiteLoans, type SiteLoan } from "@/src/lib/loans/api";
+import Link from "next/link";
 
 const HEADER_COLLAPSE = 88;
 
@@ -38,6 +40,7 @@ export function HomeScreen({ go }: ScreenProps) {
   const [user, setUser] = useState<AppUser>({
     loggedIn: false,
   });
+  const [homeLoans, setHomeLoans] = useState<SiteLoan[]>([]);
 
   useEffect(() => {
     const sync = () => setUser(loadSession());
@@ -47,10 +50,27 @@ export function HomeScreen({ go }: ScreenProps) {
     return useSessionListener(sync);
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const items = await fetchFeaturedSiteLoans(8);
+        if (!cancelled) setHomeLoans(items);
+      } catch {
+        if (!cancelled) setHomeLoans([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const hasCreditScore = Boolean(
     user.loggedIn && typeof user.creditScore === "number",
   );
 
+  // سطح مالی = رتبه اعتباری (A1/B2/…)؛ درصد فقط کمکی کنار آن
+  const financialGrade = hasCreditScore ? user.creditGrade || null : null;
   const financialLevel = hasCreditScore
     ? Math.round(((user.creditScore ?? 0) / 900) * 100)
     : null;
@@ -184,10 +204,14 @@ export function HomeScreen({ go }: ScreenProps) {
             {financialLevel !== null ? (
               <div className="mt-1 flex items-baseline gap-1.5">
                 <span className="text-2xl font-black">
-                  {fa(financialLevel)}
+                  {financialGrade || fa(financialLevel)}
                 </span>
 
-                <span className="text-xs text-white/80">از {fa(100)}</span>
+                <span className="text-xs text-white/80">
+                  {financialGrade
+                    ? `امتیاز ${fa(user.creditScore ?? 0)}`
+                    : `از ${fa(100)}`}
+                </span>
               </div>
             ) : (
               <div className="mt-1 text-xs font-bold text-white/95">
@@ -291,44 +315,52 @@ export function HomeScreen({ go }: ScreenProps) {
         />
 
         <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 pb-5">
-          {suggestedLoans.map((l) => (
-            <div
-              key={l.a}
-              className="surface w-[230px] shrink-0 rounded-3xl p-3.5"
+          {homeLoans.map((l) => (
+            <Link
+              key={l.id}
+              href={`/loans/${encodeURIComponent(l.id)}`}
+              className="surface w-[250px] shrink-0 rounded-3xl p-3.5"
             >
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Bank k={l.bank} size={40} />
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Bank k={l.bank} size={40} logoUrl={l.logoUrl} name={l.bankName} />
 
-                  <div>
-                    <div className="text-[15px] font-extrabold">
-                      وام {fa(l.a)} میلیون
+                  <div className="min-w-0">
+                    <div className="line-clamp-2 text-[13px] font-extrabold leading-5">
+                      {l.t}
                     </div>
 
                     <div className="mt-0.5 text-[10.5px] text-silver">
-                      بانک {BANKS[l.bank].n}
+                      {l.bankName || BANKS[l.bank]?.n || "بانک"}
                     </div>
                   </div>
                 </div>
 
-                <span className="rounded-md bg-accent px-1.5 text-[10px] font-bold text-onaccent">
-                  تا ٪ {l.r}
+                <span className="shrink-0 rounded-md bg-accent px-1.5 text-[10px] font-bold text-onaccent">
+                  ٪ {fa(l.r)}
                 </span>
               </div>
 
               <div className="mt-2 text-[11px] text-silver">
-                قسط ماهانه {l.q} تومان
+                {l.a > 0 ? `تا ${fa(l.a)} میلیون · ` : ""}
+                قسط {fa(l.q)} تومان
               </div>
 
-              <button
-                onClick={() => go("loans")}
-                className="mt-2 flex w-full items-center justify-between rounded-xl bg-brand/15 px-3 py-2 text-xs font-bold text-accent"
-              >
-                بررسی شرایط وام
+              <div className="mt-2 flex w-full items-center justify-between rounded-xl bg-brand/15 px-3 py-2 text-xs font-bold text-accent">
+                مشاهده جزئیات وام
                 <ArrowLeft size={16} />
-              </button>
-            </div>
+              </div>
+            </Link>
           ))}
+          {homeLoans.length === 0 && (
+            <button
+              type="button"
+              onClick={() => go("loans")}
+              className="surface w-[230px] shrink-0 rounded-3xl p-4 text-right text-xs font-bold text-silver"
+            >
+              در حال دریافت وام‌های پیشنهادی از وام‌گرد...
+            </button>
+          )}
         </div>
 
         {/* اعتبارسنجی */}

@@ -44,6 +44,7 @@ export function ProfileScreen({ go, active = true }: ScreenProps) {
 
   const hasCreditScore = Boolean(user.loggedIn && typeof user.creditScore === "number");
   const level = hasCreditScore ? Math.round(((user.creditScore ?? 0) / 900) * 100) : null;
+  const grade = hasCreditScore ? user.creditGrade || null : null;
 
   const handleLogout = () => {
     clearSession();
@@ -90,8 +91,10 @@ export function ProfileScreen({ go, active = true }: ScreenProps) {
           <div className="text-xs text-white/80">سطح مالی شما</div>
           {level !== null ? (
             <div className="mt-1 text-3xl font-extrabold">
-              {fa(level)}
-              <span className="mr-1 text-xs font-normal text-white/80">از {fa(100)}</span>
+              {grade || fa(level)}
+              <span className="mr-1 text-xs font-normal text-white/80">
+                {grade ? `امتیاز ${fa(user.creditScore ?? 0)}` : `از ${fa(100)}`}
+              </span>
             </div>
           ) : (
             <div className="mt-1.5 text-xs font-bold leading-5 text-white/95">
