@@ -1,14 +1,14 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { LoanCard } from "./LoanCard";
 import { loanCategories, loans as staticLoans, type Loan } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
-import { BANKS, type BankKey } from "@/src/lib/constants/banks";
 import { TitleBar } from "../layout/TitleBar";
 import { brandGradient } from "@/src/lib/styles";
 import { Ic, LottieSlot } from "../ui";
 import Image from "next/image";
+import { BankKey, BANKS } from "@/src/lib/constants/banks";
 
 const API_URL = `${(process.env.NEXT_PUBLIC_VAMGARD_API || "https://vamgard.org").replace(/\/$/, "")}/api/v1/loans`;
 
@@ -83,13 +83,16 @@ function toLoanItem(x: any): Loan {
 export function LoansScreen({ go }: ScreenProps) {
   const [cat, setCat] = useState("همه");
   const [sent, setSent] = useState<string[]>([]);
-  const [loans, setLoans] = useState<Loan[]>(staticLoans);
+  const [loans, setLoans] = useState<Loan[]>([]);
+  const [loading, setLoading] = useState(true);
   const [apiNote, setApiNote] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      setLoading(true);
       try {
+
         const res = await fetch(API_URL, { cache: "no-store" });
         if (!res.ok) throw new Error("status");
         const data = await res.json();
@@ -99,13 +102,19 @@ export function LoansScreen({ go }: ScreenProps) {
             .map(toLoanItem)
             .filter((l) => Boolean(l.id && l.t));
           if (mapped.length > 0) setLoans(mapped);
+
           setApiNote(null);
+        } else {
+          setLoans(staticLoans);
+          setApiNote("فهرست خالی برگشت — نمایش نسخه آفلاین.");
         }
       } catch {
         if (!cancelled) {
           setLoans(staticLoans);
           setApiNote("فهرست آفلاین — اتصال به vamgard.org برقرار نشد.");
         }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
@@ -113,7 +122,14 @@ export function LoansScreen({ go }: ScreenProps) {
     };
   }, []);
 
+  const categories = useMemo(() => {
+    const fromData = Array.from(new Set(loans.map((l) => l.cat).filter(Boolean)));
+    const merged = ["همه", ...loanCategories.filter((c) => c !== "همه"), ...fromData];
+    return Array.from(new Set(merged));
+  }, [loans]);
+
   const shown = loans.filter((l) => cat === "همه" || l.cat === cat);
+
   return (
     <>
       <TitleBar title="وام‌ها" go={go} />
@@ -137,14 +153,8 @@ export function LoansScreen({ go }: ScreenProps) {
           priority
           className="h-[100px] w-[100px] shrink-0"
         />
+
       </div>
-
-      {apiNote && (
-        <p className="mx-4 mt-2 text-center text-[10px] text-silver">
-          {apiNote}
-        </p>
-      )}
-
       <div className="mt-4 pb-3.5 flex gap-2 overflow-x-auto px-4 no-scrollbar">
         {loanCategories.map((c) => (
           <button
@@ -157,7 +167,17 @@ export function LoansScreen({ go }: ScreenProps) {
         ))}
       </div>
 
-      <div className="mx-4 mt-4 space-y-3 ">
+      <div className="mx-4 mt-4 space-y-3">
+        {loading && shown.length === 0 && (
+          <div className="surface rounded-2xl p-6 text-center text-xs text-silver">
+            در حال بارگذاری وام‌ها...
+          </div>
+        )}
+        {!loading && shown.length === 0 && (
+          <div className="surface rounded-2xl p-6 text-center text-xs text-silver">
+            وامی در این دسته پیدا نشد.
+          </div>
+        )}
         {shown.map((l) => (
           <LoanCard
             key={l.id || l.t}

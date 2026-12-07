@@ -138,7 +138,6 @@ export function ProfileScreen({ go, active = true }: ScreenProps) {
           )}
         </div>
       </div>
-
       {loginOpen && !user.loggedIn && (
         <Card className="mx-4 mt-3 space-y-3 p-4 animate-in fade-in">
           <input

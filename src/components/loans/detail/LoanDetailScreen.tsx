@@ -66,33 +66,73 @@ function extractItemsFromSectionHtml(html: string, titleKeywords: string[]): str
 }
 
 function normalizeLoanFromApi(raw: any, current: Loan): Loan {
-  const maxAmount = Number(raw?.MaxAmount ?? current.a * 1_000_000);
-  const rate = Number(raw?.InterestRate ?? current.r);
-  const months = Math.max(1, Number(raw?.RepaymentMonths ?? current.n) || current.n);
+  const maxAmount = Number(
+    raw?.maxAmount ?? raw?.MaxAmount ?? current.a * 1_000_000,
+  );
+  const rate = Number(raw?.interestRate ?? raw?.InterestRate ?? current.r);
+  const months = Math.max(
+    1,
+    Number(raw?.repaymentMonths ?? raw?.RepaymentMonths ?? current.n) || current.n,
+  );
   const monthly = Math.max(1, Math.round((maxAmount * (1 + rate / 100)) / months));
-  const bankSlug = String(raw?.Bank?.Slug || "").trim();
-  const bank = (bankSlug && bankSlug in BANKS ? bankSlug : current.bank) as Loan["bank"];
+  const bankObj = raw?.bank ?? raw?.Bank ?? {};
+  const typeObj = raw?.loanType ?? raw?.LoanType ?? {};
+  const bankSlug = String(bankObj?.slug ?? bankObj?.Slug ?? "").trim();
+  const bankName = String(bankObj?.name ?? bankObj?.Name ?? current.bankName ?? "");
+  const logoUrl = String(bankObj?.logoUrl ?? bankObj?.LogoUrl ?? current.logoUrl ?? "");
+  const absoluteLogo = logoUrl
+    ? /^https?:\/\//i.test(logoUrl)
+      ? logoUrl
+      : `${API_ROOT}${logoUrl.startsWith("/") ? logoUrl : `/${logoUrl}`}`
+    : current.logoUrl;
+
+  let bank = current.bank;
+  if (bankSlug && bankSlug in BANKS) bank = bankSlug as Loan["bank"];
+  else {
+    const mapped = bankSlug.toLowerCase().replace(/[\s_]+/g, "-");
+    if (mapped.includes("saderat")) bank = "saderat";
+    else if (mapped.includes("melli")) bank = "melli";
+    else if (mapped.includes("mellat")) bank = "mellat";
+    else if (mapped.includes("maskan")) bank = "maskan";
+    else if (mapped.includes("saman")) bank = "saman";
+    else if (mapped.includes("tejarat")) bank = "tejarat";
+    else if (mapped.includes("pasargad")) bank = "pasargad";
+    else if (mapped.includes("mehr")) bank = "mehr";
+  }
 
   return {
     ...current,
-    id: String(raw?.Slug ?? raw?.Id ?? current.id),
-    t: String(raw?.Title ?? current.t),
+    id: String(raw?.slug ?? raw?.Slug ?? raw?.id ?? raw?.Id ?? current.id),
+    t: String(raw?.title ?? raw?.Title ?? current.t),
     bank,
-    cat: String(raw?.LoanType?.Name ?? current.cat),
-    a: Math.max(1, Math.round(maxAmount / 1_000_000)),
+    bankName: bankName || current.bankName,
+    logoUrl: absoluteLogo,
+    cat: String(typeObj?.name ?? typeObj?.Name ?? current.cat),
+    a: Math.max(0, Math.round(maxAmount / 1_000_000)),
     r: Math.max(0, rate),
     n: months,
     q: monthly.toLocaleString("en-US"),
+    shortDescription: String(
+      raw?.shortDescription ?? raw?.ShortDescription ?? current.shortDescription ?? "",
+    ).trim() || current.shortDescription,
   };
 }
 
 function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
-  const fullHtml = String(raw?.FullDescription || "");
-  const analysisHtml = String(raw?.AnalysisContent || "");
-  const aboutText = stripHtml(String(fullHtml || raw?.ShortDescription || analysisHtml || fallback.about));
+  const fullHtml = String(raw?.fullDescription ?? raw?.FullDescription ?? "");
+  const analysisHtml = String(raw?.analysisContent ?? raw?.AnalysisContent ?? "");
+  const aboutText = stripHtml(
+    String(
+      fullHtml ||
+        raw?.shortDescription ||
+        raw?.ShortDescription ||
+        analysisHtml ||
+        fallback.about,
+    ),
+  );
 
   let parsedReq: any = null;
-  const req = raw?.Requirements;
+  const req = raw?.requirements ?? raw?.Requirements;
   if (typeof req === "string") {
     const t = req.trim();
     if (t.startsWith("{") || t.startsWith("[")) {
@@ -122,7 +162,7 @@ function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
   const finalDocs = docs.length ? docs : htmlDocs.length ? htmlDocs : reqRows;
   const finalConditions = conditionsRows.length ? conditionsRows : htmlConditions.length ? htmlConditions : reqRows;
   const finalSteps = stepsRows.length ? stepsRows : htmlSteps.length ? htmlSteps : [];
-  const faq = toFaq(raw?.Faq);
+  const faq = toFaq(raw?.faq ?? raw?.Faq);
 
   return {
     ...fallback,
@@ -192,11 +232,13 @@ export function LoanDetailScreen({ loanId, fallbackLoan }: { loanId: string; fal
       <main className="flex-1 overflow-y-auto pb-32 no-scrollbar">
         <Card className="mx-4 mt-4 p-4">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Bank k={l.bank} size={52} />
-              <div className="text-right">
-                <div className="text-lg font-extrabold">{l.t}</div>
-                <div className="text-xs text-silver">بانک {BANKS[l.bank].n} · {l.cat}</div>
+            <div className="flex min-w-0 items-center gap-3">
+              <Bank k={l.bank} size={52} logoUrl={l.logoUrl} name={l.bankName} />
+              <div className="min-w-0 text-right">
+                <div className="text-lg font-extrabold leading-7">{l.t}</div>
+                <div className="text-xs text-silver">
+                  {l.bankName || BANKS[l.bank]?.n || "بانک"} · {l.cat}
+                </div>
               </div>
             </div>
             <span className="rounded-md bg-accent px-2 py-0.5 text-xs font-bold text-onaccent">٪ {fa(l.r)} سالانه</span>

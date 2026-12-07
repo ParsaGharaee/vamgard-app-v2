@@ -8,6 +8,7 @@ import Link from "next/link";
 
 type LoanCardProps = { loan: Loan; requested: boolean; onRequest: () => void };
 
+
 export function LoanCard({
   loan: l,
   requested: done,
@@ -29,9 +30,15 @@ export function LoanCard({
           ٪ {fa(l.r)} سالانه
         </span>
       </div>
+
+      {l.shortDescription && (
+        <p className="mt-3 line-clamp-2 text-[11px] leading-5 text-silver">{l.shortDescription}</p>
+      )}
+
       <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-tile/50 p-3 text-center">
         <div>
           <div className="text-[11px] text-silver">مبلغ</div>
+
           <div className="mt-1 text-sm font-extrabold">{fa(l.a)} میلیون</div>
         </div>
         <div>
@@ -43,6 +50,7 @@ export function LoanCard({
           <div className="mt-1 text-sm font-extrabold">{fa(l.q)}</div>
         </div>
       </div>
+
       <div className="mt-3 flex items-center justify-between text-xs">
         <span className="text-silver">احتمال تأیید برای شما</span>
         <span className="font-bold text-accent">٪ {fa(l.ok)}</span>
@@ -55,10 +63,12 @@ export function LoanCard({
       </div>
       <Link
         href={`/loans/${l.id}`}
+
         className="mt-4 block w-full rounded-xl bg-brand py-2.5 text-center text-sm font-bold text-white"
       >
         بررسی شرایط و درخواست
       </Link>
+      
     </Card>
   );
 }

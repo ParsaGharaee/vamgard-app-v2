@@ -1,6 +1,10 @@
 import { loans } from "@/src/components/loans/data";
 import { LoanDetailScreen } from "@/src/components/loans/detail/LoanDetailScreen";
 
+/** Allow any live vamgard.org loan slug, not only the offline demo ids. */
+export const dynamicParams = true;
+export const dynamic = "force-dynamic";
+
 export function generateStaticParams() {
   return loans.map((l) => ({ id: l.id }));
 }
