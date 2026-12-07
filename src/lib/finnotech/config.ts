@@ -14,8 +14,8 @@ export type FinnotechConfig = {
 const DEFAULTS = {
   clientId: "1vamgard",
   clientSecret: "CIQmpRbpG1cwKlh7pdMY",
-  /** Finnotech *client* company NID — not an end-user national code. */
-  nid: "14014844039",
+  /** Finnotech registered client NID for 1vamgard — not an end-user national code. */
+  nid: "0019849583",
   bank: "062",
   redirectUri: "https://vamgard.org/api/credit/callback",
 } as const;
