@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Building2,
@@ -13,7 +13,8 @@ import {
 } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
 import { LegalIdInput, isValidLegalId } from "../shared/inputs/LegalIdInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface CompanyInfoResult {
   companyId: number;
@@ -52,39 +53,31 @@ export default function CompanyInfoFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidLegalId(companyId)) return;
+    const normalizedCompanyId = toEnDigits(companyId || "").trim();
+    if (!isValidLegalId(normalizedCompanyId)) return;
 
     setLoading(true);
     try {
-      // GET /kyb/v2/clients/{clientId}/companyInfo?companyId=${companyId}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KBRO-20000300000",
-        trackId: "5ad39615-933c-4326-a0c8-25a3706d7f2f",
-        result: {
-          companyId: Number(companyId),
-          registrationNo: "546789",
-          title: "شرکت فناوری اطلاعات نمونه پارس",
-          registrationDate: "2018-06-13T00:00:00",
-          capital: 200000000000,
-          address: "استان تهران - منطقه ۷، سیدخندان، پلاک ۲، طبقه دوم",
-          postalCode: "1631845611",
-          taxNumber: "411512345678",
-          status: "فعال",
-          registrationTypeTitle: "سهامی خاص",
-          persianRegistrationDate: "1397/03/23",
-          knowledgeBasedState: "دانش‌بنیان",
-          knowledgeBasedCategory: "فناور",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/kyb/v2/clients/{clientId}/companyInfo",
+        query: {
+          companyId: String(normalizedCompanyId),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "kyb-company-info-get",
+        scope: "kyb:company-info:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as CompanyInfoResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام اطلاعات شرکت. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در استعلام اطلاعات شرکت. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

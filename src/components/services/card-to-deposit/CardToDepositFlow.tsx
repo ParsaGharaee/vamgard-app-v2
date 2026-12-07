@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ArrowLeftRight,
@@ -14,7 +14,8 @@ import {
   CardNumberInput,
   isValidCardNumber,
 } from "../shared/inputs/CardNumberInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface CardToDepositResult {
   destCard: string;
@@ -42,32 +43,33 @@ export default function CardToDepositFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidCardNumber(card)) return;
+    const normalizedCard = toEnDigits(card || "").trim();
+    if (!isValidCardNumber(normalizedCard)) return;
 
     setLoading(true);
     try {
-      // GET /facility/v2/clients/{clientId}/cardToDeposit?card=${card}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-FYFH-20000200000",
-        trackId: "4c3fbcc1-eb919b-05749cd6e118",
-        result: {
-          destCard: card,
-          name: "اکبر اکبری",
-          result: "0",
-          doTime: "1403/11/23 14:44:06",
-          description: "موفق",
-          deposit: "19475846",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/facility/v2/clients/{clientId}/cardToDeposit",
+        query: {
+          card: String(normalizedCard),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "facility-card-to-deposit-get",
+        scope: "facility:card-to-deposit:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as CardToDepositResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در تبدیل شماره کارت به شماره حساب. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error
+          ? e.message
+          : "خطا در تبدیل شماره کارت به شماره حساب. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

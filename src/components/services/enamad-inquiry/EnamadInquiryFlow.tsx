@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -18,6 +18,7 @@ import {
   normalizeWebsite,
 } from "../shared/inputs/WebsiteInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface EnamadResult {
   licenseHolder: string;
@@ -44,25 +45,29 @@ export default function EnamadInquiryFlow() {
     const cleanWebsite = normalizeWebsite(website);
     setLoading(true);
     try {
-      // GET /kyb/v2/clients/{clientId}/enamadInquiry?companyName=${encodeURIComponent(companyName)}&website=${encodeURIComponent(cleanWebsite)}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KBJT-20000600000",
-        trackId: "abee0f-6c9e-fe88d-5a0",
-        result: {
-          licenseHolder: companyName.trim(),
-          registeredDate: "1401/04/01",
-          expirationDate: "1405/04/01",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/kyb/v2/clients/{clientId}/enamadInquiry",
+        query: {
+          companyName: String(companyName.trim()),
+          website: String(cleanWebsite),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "kyb-enamad-inquiry-get",
+        scope: "kyb:enamad-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as EnamadResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام گواهینامه اینماد. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام گواهینامه اینماد. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

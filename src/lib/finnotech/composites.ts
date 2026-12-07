@@ -77,7 +77,7 @@ export const COMPOSITE_DEFS: CompositeDef[] = [
     kind: "async_result",
     steps: {
       primary: "credit-v2-clients-client-id-cc-assessment-submit-json-post-submit-post",
-      secondary: "credit-v2-clients-client-id-assessment-inquiry-get-inquiry-get",
+      secondary: "credit-v2-clients-client-id-cc-assessment-inquiry-get",
     },
     mapFromResult: { assessmentId: "assessmentId" },
   },

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import { CreditCard, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
@@ -11,10 +11,12 @@ import {
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw, inquireService } from "@/src/lib/finnotech/api-client";
 
 interface CardOwnerVerificationResult {
   isValid: boolean;
 }
+const SERVICE_ID = "kyc-card-owner-verification-post";
 
 const formatCard = (card: string) =>
   card.replace(/(\d{4})(?=\d)/g, "$1 - ");
@@ -39,25 +41,35 @@ export default function CardOwnerVerificationFlow() {
 
     setLoading(true);
     try {
-      // POST /kyc/v2/clients/{clientId}/cardOwnerVerification
-      // Body: { card, nid }
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KCFH-20002800000",
-        trackId: "covTrackId",
-        result: {
-          isValid: true,
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
-      setShowFormErrors(false);
-    } catch {
+      let live = await inquireService(SERVICE_ID, {
+        card: String(card),
+        nid: String(nid),
+      });
+      // Some client configs expect alternate body keys.
+      if (!live.ok) {
+        const rawAlt = await inquireRaw({
+          method: "POST",
+          path: "/kyc/v2/clients/{clientId}/cardOwnerVerification",
+          body: {
+            cardNumber: String(card),
+            nationalCode: String(nid),
+          },
+          scope: "kyc:card-owner-verification:post",
+          serviceId: SERVICE_ID,
+        });
+        if (rawAlt.ok) live = rawAlt;
+      }
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      setTrackId(String(live.trackId || ""));
+      setResult(live.result as any);
+setShowFormErrors(false);
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام تطبیق شماره کارت و کد ملی. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام تطبیق شماره کارت و کد ملی. لطفاً مجدداً تلاش کنید."
       );
     } finally {
       setLoading(false);

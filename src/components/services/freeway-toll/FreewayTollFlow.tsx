@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -16,6 +16,7 @@ import {
   type CarPlateValue,
 } from "../shared/inputs/CarPlateInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface FreewayTollBill {
   paymentId: string;
@@ -56,38 +57,26 @@ export default function FreewayTollFlow() {
     setLoading(true);
 
     try {
-      // GET /ecity/v2/clients/{clientId}/freewayTollInquiry?plateNumber=${finnotechPlate}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "12b52a3de-4ac19f637d08",
-        result: {
-          bills: [
-            {
-              paymentId: "9529451",
-              date: "2023-07-21 09:46:23",
-              price: 12000,
-              gateway: null,
-              freeway: "21",
-            },
-            {
-              paymentId: "9529884",
-              date: "2023-08-04 16:12:09",
-              price: 25000,
-              gateway: "آزادراه تهران - قم",
-              freeway: "14",
-            },
-          ],
-          totalAmount: 37000,
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/ecity/v2/clients/{clientId}/freewayTollInquiry",
+        query: {
+          plateNumber: String(finnotechPlate),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "ecity-freeway-toll-inquiry-get",
+        scope: "ecity:freeway-toll-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as FreewayTollResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام عوارض آزادراهی. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در استعلام عوارض آزادراهی. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

@@ -22,7 +22,14 @@ export async function POST(req: NextRequest) {
 
     let accessToken = smsAccessToken;
     if (!accessToken && smsCode && target.grantType === "authorization_sms") {
-      accessToken = await smsToken({ code: smsCode, scopes: target.scope });
+      const personNid = String(
+        params.nid || params.nationalCode || params.user || body.nid || body.nationalCode || "",
+      ).replace(/\D/g, "");
+      accessToken = await smsToken({
+        code: smsCode,
+        scopes: target.scope,
+        nid: personNid,
+      });
     }
 
     const result = await callFinnotechService({

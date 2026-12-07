@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -13,6 +13,7 @@ import {
   isValidSayadId,
 } from "../shared/inputs/SayadIdInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface SayadSerialResult {
   iban: string;
@@ -51,28 +52,19 @@ export default function SayadSerialFlow() {
 
     setLoading(true);
     try {
-      // GET /credit/v2/clients/{clientId}/sayadSerialInquiry?sayadId=${sayadId}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "7b244-3c01-44f1-moho-e3aeaa",
-        result: {
-          iban: "IR020620000000100925869001",
-          issuedDate: "14000803",
-          expirationDate: "null",
-          serialNo: "878535",
-          seriesNo: "1234",
-          mediaType: "BANS",
-          branchCode: "6299996",
-          name: "کامران تفتی",
-          returnedCheques: null,
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
-      setShowFormErrors(false);
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/credit/v2/clients/{clientId}/sayadSerialInquiry",
+        query: {
+        sayadId: String(sayadId)
+      },
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      setTrackId(String(live.trackId || ""));
+      setResult(live.result as any);
+setShowFormErrors(false);
     } catch {
       setGeneralError("خطا در استعلام شناسه چک صیادی. لطفاً مجدداً تلاش کنید.");
     } finally {

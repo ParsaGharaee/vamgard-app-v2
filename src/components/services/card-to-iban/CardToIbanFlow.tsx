@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ArrowLeftRight,
@@ -12,7 +12,8 @@ import {
   CardNumberInput,
   isValidCardNumber,
 } from "../shared/inputs/CardNumberInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface CardToIbanResult {
   IBAN: string;
@@ -75,31 +76,32 @@ export default function CardToIbanFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidCardNumber(card)) return;
+    const normalizedCard = toEnDigits(card || "").trim();
+    if (!isValidCardNumber(normalizedCard)) return;
 
     setLoading(true);
     try {
-      // GET /facility/v2/clients/{clientId}/cardToIban?card=${card}&version=2
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "cardToIban-029",
-        result: {
-          IBAN: "IR910800005000115426432001",
-          bankName: "قرض الحسنه رسالت",
-          deposit: "10.6423499.1",
-          card,
-          depositStatus: "02",
-          depositOwners: "شیما کیانی",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/facility/v2/clients/{clientId}/cardToIban",
+        query: {
+          card: String(normalizedCard),
+          version: "2",
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "facility-card-to-iban-v2",
+        scope: "facility:card-to-iban:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as CardToIbanResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در تبدیل شماره کارت به شبا. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در تبدیل شماره کارت به شبا. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

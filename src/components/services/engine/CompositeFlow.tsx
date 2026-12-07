@@ -10,6 +10,10 @@ import type { ServiceField } from "@/src/lib/finnotech/types";
 import { isValidMobile, validateAll } from "@/src/lib/finnotech/validate";
 import { authorizeSms, inquireService, verifySms } from "@/src/lib/finnotech/api-client";
 import CreditScoreFlow from "../credit-score/CreditScoreFlow";
+import { ServicePriceBar } from "@/src/components/pay/ServicePriceBar";
+import { useServiceActionGate } from "@/src/components/pay/useServiceActionGate";
+import { useLiveServicePrice } from "@/src/lib/useLiveServicePrice";
+import { rememberPersonNationalCode } from "@/src/lib/profileIdentity";
 
 const AUTH_MOBILE_FIELD: ServiceField = {
   name: "__authMobile",
@@ -176,13 +180,21 @@ function SmsAuthComposite({
     setLoading(true);
     setOtpSuccess(false);
     try {
+      const personNid = String(
+        values.nid || values.nationalCode || values.user || "",
+      ).replace(/\D/g, "");
       const verified = await verifySms({
         serviceId: primary.id,
         mobile: authMobile,
         otp,
         trackId: authTrackId,
+        nid: personNid,
+        nationalCode: personNid,
       });
       if (!verified.ok) throw new Error(verified.error || "کد تایید اشتباه است.");
+      if (personNid) {
+        void rememberPersonNationalCode(personNid, { contextMobile: authMobile });
+      }
       setOtpSuccess(true);
       setSmsToken(verified.accessToken);
 
@@ -381,6 +393,11 @@ function AsyncResultComposite({
   secondary?: ReturnType<typeof getGenerated>;
 }) {
   const formFields = primary.fields;
+  const price = useLiveServicePrice(def.id);
+  const { runWithGate, GateSheets, priceToman } = useServiceActionGate(price, def.title, {
+    serviceKey: def.id,
+    historyHref: `/services/${def.id}`,
+  });
   const [step, setStep] = useState(1);
   const [values, setValues] = useState<Record<string, string>>({});
   const [showErrors, setShowErrors] = useState(false);
@@ -393,10 +410,7 @@ function AsyncResultComposite({
   const setField = (name: string, v: string) =>
     setValues((prev) => ({ ...prev, [name]: v }));
 
-  const submit = async () => {
-    setError("");
-    setShowErrors(true);
-    if (Object.keys(fieldErrors).length) return;
+  const runSubmit = async () => {
     setLoading(true);
     try {
       const res = await inquireService(primary.id, values);
@@ -433,6 +447,15 @@ function AsyncResultComposite({
     }
   };
 
+  const submit = () => {
+    setError("");
+    setShowErrors(true);
+    if (Object.keys(fieldErrors).length) return;
+    runWithGate(() => {
+      void runSubmit();
+    });
+  };
+
   return (
     <div className="app-bg min-h-screen text-ink pb-10">
       <ServiceHeader title={def.title} />
@@ -459,8 +482,9 @@ function AsyncResultComposite({
                 error={fieldErrors[f.name]}
               />
             ))}
+            <ServicePriceBar priceToman={priceToman} serviceTitle={def.title} />
             <VamButton loading={loading} onClick={submit}>
-              ثبت و دریافت نتیجه
+              پرداخت و دریافت نتیجه
             </VamButton>
           </div>
         ) : (
@@ -479,6 +503,7 @@ function AsyncResultComposite({
           />
         )}
       </div>
+      {GateSheets}
     </div>
   );
 }

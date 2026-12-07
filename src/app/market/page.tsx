@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { ServiceHeader } from "@/src/components/services/shared";
 import { MarketCard } from "@/src/components/market/MarketCard";
@@ -10,6 +10,7 @@ import {
   type MarketCategory,
   type MarketItem,
 } from "@/src/lib/market/mock-data";
+import { fetchLiveMarketData } from "@/src/lib/market/live";
 import { fa } from "@/src/lib/format";
 
 type FilterTab = "all" | MarketCategory;
@@ -38,6 +39,19 @@ export default function MarketPage() {
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<MarketItem | null>(null);
+  const [source, setSource] = useState<"live" | "fallback">("fallback");
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLiveMarketData().then((live) => {
+      if (cancelled) return;
+      setData(live);
+      setSource("live");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -54,9 +68,13 @@ export default function MarketPage() {
   const handleRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
-    await new Promise((r) => setTimeout(r, 450));
-    setData(getMockMarketData());
-    setRefreshing(false);
+    try {
+      const live = await fetchLiveMarketData();
+      setData(live);
+      setSource("live");
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   return (
@@ -64,10 +82,12 @@ export default function MarketPage() {
       <ServiceHeader title="بازار ارز، طلا و سکه" />
 
       <div className="px-4 pt-3 space-y-2.5">
-        {/* نوار زمان بروزرسانی */}
         <div className="flex items-center justify-between text-[11px] text-silver">
           <span>
             آخرین بروزرسانی: <strong className="text-ink">{formatTime(data.updatedAt)}</strong>
+            {source === "live" ? (
+              <span className="mr-2 text-emerald-500">· از وام‌گرد</span>
+            ) : null}
           </span>
           <button
             type="button"
@@ -79,7 +99,6 @@ export default function MarketPage() {
           </button>
         </div>
 
-        {/* جستجو */}
         <div className="relative">
           <input
             value={query}
@@ -93,7 +112,6 @@ export default function MarketPage() {
           />
         </div>
 
-        {/* تب‌های دسته‌بندی */}
         <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-line/10 bg-tile/40 p-1">
           {TABS.map((t) => (
             <button
@@ -110,7 +128,6 @@ export default function MarketPage() {
         </div>
       </div>
 
-      {/* لیست کارت‌های بازار */}
       <main className="flex-1 overflow-y-auto px-4 py-3 pb-10 space-y-2.5 no-scrollbar">
         {filteredItems.length === 0 ? (
           <div className="surface rounded-2xl border border-line/10 p-8 text-center text-xs text-silver">
@@ -127,11 +144,10 @@ export default function MarketPage() {
         )}
 
         <p className="pt-2 text-center text-[10px] text-silver">
-          تعداد {fa(filteredItems.length)} دارایی نمایش داده شده است · روی هر مورد برای مشاهده نمودار کلیک کنید.
+          تعداد {fa(filteredItems.length)} دارایی · منبع: vamgard.org/nerkh-rooz
         </p>
       </main>
 
-      {/* باتن‌شیت جزئیات و چارت */}
       <MarketDetailSheet item={selected} onClose={() => setSelected(null)} />
     </div>
   );

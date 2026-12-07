@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   FileX2,
@@ -25,7 +25,8 @@ import {
   ShahabIdInput,
   isValidShahabId,
 } from "../shared/inputs/ShahabIdInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 type PersonIdType = "1" | "2";
 
@@ -95,47 +96,50 @@ export default function SayadCancelChequeFlow() {
     }
 
     // کد ملی کاربر احرازشده با پیامک (در مسیر URL)
-    const resolvedUserNid = showAgentSection ? agentIdCode : cancellerIdCode;
+    const resolvedUserNid = toEnDigits(
+      (showAgentSection ? agentIdCode : cancellerIdCode) || "",
+    ).trim();
 
     setLoading(true);
     try {
       const payload: Record<string, unknown> = {
-        sayadId,
+        sayadId: toEnDigits(sayadId || "").trim(),
         cancelDescription: cancelDescription.trim(),
         canceller: {
-          idCode: cancellerIdCode,
-          shahabId: cancellerShahabId,
+          idCode: toEnDigits(cancellerIdCode || "").trim(),
+          shahabId: toEnDigits(cancellerShahabId || "").trim(),
           idType: cancellerType,
         },
       };
 
       if (showAgentSection) {
         payload.cancellerAgent = {
-          idCode: agentIdCode,
-          shahabId: agentShahabId,
+          idCode: toEnDigits(agentIdCode || "").trim(),
+          shahabId: toEnDigits(agentShahabId || "").trim(),
           idType: "1",
         };
       }
 
-      // POST /credit/v2/clients/{clientId}/users/${resolvedUserNid}/sms/sayadCancelCheque
-      // Body: payload
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "7113b244-3c01-44f1-b395-e3ab464cfeaa",
-        result: {
-          message: "لغو چک با موفقیت انجام شد",
-          referenceId: "11111111111111",
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const live = await inquireRaw({
+        method: "POST",
+        path: "/credit/v2/clients/{clientId}/users/{user}/sms/sayadCancelCheque",
+        pathParams: { user: String(resolvedUserNid) },
+        body: payload,
+        serviceId: "credit-v2-clients-client-id-users-user-sms-sayad-cancel-cheque-post-sms-post",
+        scope: "credit:sms-sayad-cancel-cheque:post",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const response = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || response.trackId || ""));
+      setResult(response as SayadCancelResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در ثبت لغو چک صیاد. لطفاً از صحت اطلاعات وارد شده اطمینان حاصل کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در ثبت لغو چک صیاد. لطفاً از صحت اطلاعات وارد شده اطمینان حاصل کنید.",
       );
     } finally {
       setLoading(false);

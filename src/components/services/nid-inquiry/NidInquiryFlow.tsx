@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   UserCheck,
@@ -18,6 +18,7 @@ import {
   isValidBirthDate,
 } from "../shared/inputs/BirthDateInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface NidInquiryResult {
   birthdate?: string;
@@ -28,6 +29,9 @@ interface NidInquiryResult {
   lastName: string;
   fatherName: string;
 }
+
+const pick = (...values: unknown[]) =>
+  values.find((v) => v !== undefined && v !== null && String(v).trim() !== "");
 
 export default function NidInquiryFlow() {
   const [loading, setLoading] = useState(false);
@@ -47,30 +51,44 @@ export default function NidInquiryFlow() {
 
     setLoading(true);
     try {
-      // GET /facility/v2/clients/{clientId}/users/${nid}/cc/nidInquiry?birthDate=${encodeURIComponent(birthDate)}
-      await new Promise((r) => setTimeout(r, 1500));
+      const callInquiry = (query: Record<string, string>) =>
+        inquireRaw({
+          method: "GET",
+          path: "/facility/v2/clients/{clientId}/users/{nid}/cc/nidInquiry",
+          pathParams: { nid: String(nid) },
+          query,
+          serviceId: "facility-nid-inquiry-cc-get",
+          scope: "facility:cc-nid-inquiry:get",
+        });
 
-      const mockResponse = {
-        responseCode: "FN-FYST-20000500000",
-        trackId: "0cf5f12f-35aa-48e2-9dfb-42dc59d62f58",
-        result: {
-          birthdate: birthDate,
-          deathStatus: "زنده",
-          nationalCode: nid,
-          firstName: "محسن",
-          lastName: "اکبری",
-          fatherName: "علی",
-        },
-        status: "DONE",
-      };
+      let live = await callInquiry({ birthDate: String(birthDate) });
+      if (!live.ok) {
+        live = await callInquiry({ birthdate: String(birthDate) });
+      }
 
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult({
+        firstName: String(pick(payload.firstName, payload.name) || "—"),
+        lastName: String(pick(payload.lastName, payload.familyName) || "—"),
+        fatherName: String(pick(payload.fatherName, payload.father) || "—"),
+        nationalCode: String(pick(payload.nationalCode, payload.nationalId, nid) || nid),
+        birthDate: String(pick(payload.birthDate, payload.birthdate, birthDate) || birthDate),
+        deathStatus: String(pick(payload.deathStatus, payload.status) || "نامشخص"),
+      });
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام کد ملی و اطلاعات ثبت احوال. لطفاً مجدداً تلاش کنید."
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام کد ملی و اطلاعات ثبت احوال. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }

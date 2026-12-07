@@ -13,12 +13,12 @@ export function CreditGateCard({ bankName, verified, onComplete }: { bankName: s
           <div className="text-sm font-extrabold">{verified ? "اعتبارسنجی انجام شد" : "برای دریافت این وام اعتبارسنجی لازم است"}</div>
           <p className="mt-1 text-xs leading-6 text-silver">
             {verified
-              ? "حالا می‌توانی درخواست وام را ثبت کنی."
+              ? "اکنون می‌توانید جزئیات اعتبارسنجی و وضعیت درخواست را مشاهده کنید."
               : `بانک ${bankName} برای بررسی درخواست به رتبه اعتباری شما نیاز دارد. اعتبارسنجی را انجام بده تا دکمه‌ی ثبت درخواست باز شود.`}
           </p>
         </div>
       </div>
-      <CreditGauge onComplete={onComplete} />
+      <CreditGauge onBoost={onComplete} />
     </>
   );
 }

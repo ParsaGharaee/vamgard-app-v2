@@ -1,3 +1,4 @@
+import { gatewayFetch } from "@/src/lib/gateway-server";
 import { assertFinnotechConfig, getFinnotechConfig } from "./config";
 import { mapFinnotechError } from "./errors";
 
@@ -15,8 +16,28 @@ function basicAuthHeader(clientId: string, clientSecret: string) {
   return `Basic ${raw}`;
 }
 
+/** Split mixed space/comma scope strings into unique tokens. */
+function splitScopes(scopes?: string): string[] {
+  return String(scopes || "")
+    .split(/[,\s]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * OAuth authorize `scope` query is space-separated (RFC 6749).
+ * Finnotech token body `scopes` is comma-separated (docs/guide).
+ */
+export function scopesForAuthorize(scopes?: string): string {
+  return splitScopes(scopes).join(" ");
+}
+
+export function scopesForToken(scopes?: string): string {
+  return splitScopes(scopes).join(",");
+}
+
 function cacheKey(scopes: string) {
-  return `cc:${scopes.split(/[,\s]+/).filter(Boolean).sort().join(",")}`;
+  return `cc:${scopesForToken(scopes) || "*"}`;
 }
 
 export async function getClientCredentialToken(scopes: string): Promise<string> {
@@ -40,7 +61,7 @@ export async function getClientCredentialToken(scopes: string): Promise<string> 
     }
   }
 
-  const res = await fetch(`${cfg.baseUrl}/dev/v2/oauth2/token`, {
+  const res = await gatewayFetch(`${cfg.baseUrl}/dev/v2/oauth2/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -49,7 +70,7 @@ export async function getClientCredentialToken(scopes: string): Promise<string> 
     body: JSON.stringify({
       grant_type: "client_credentials",
       nid: cfg.nid,
-      scopes: scopes || undefined,
+      scopes: scopesForToken(scopes) || undefined,
     }),
   });
 
@@ -83,7 +104,7 @@ export async function refreshToken(refreshTokenValue: string): Promise<CachedTok
   const cfg = getFinnotechConfig();
   assertFinnotechConfig(cfg);
 
-  const res = await fetch(`${cfg.baseUrl}/dev/v2/oauth2/token`, {
+  const res = await gatewayFetch(`${cfg.baseUrl}/dev/v2/oauth2/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -133,33 +154,79 @@ export async function smsAuthorize(params: {
   url.searchParams.set("client_id", cfg.clientId);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("redirect_uri", cfg.redirectUri);
-  url.searchParams.set("scope", params.scopes);
+  // Multi-scope SMS (submit + inquiry) — space-separated per OAuth authorize.
+  url.searchParams.set("scope", scopesForAuthorize(params.scopes));
   url.searchParams.set("mobile", params.mobile);
   url.searchParams.set("auth_type", "SMS");
   if (params.state) url.searchParams.set("state", params.state);
 
-  const res = await fetch(url.toString(), { method: "GET" });
-  const data = await res.json().catch(() => ({}));
+  // Finnotech requires Basic client auth on SMS authorize (same as token).
+  const res = await gatewayFetch(url.toString(), {
+    method: "GET",
+    headers: {
+      Authorization: basicAuthHeader(cfg.clientId, cfg.clientSecret),
+      Accept: "application/json",
+    },
+  });
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  try {
+    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    // Finnotech sometimes returns HTML error pages (e.g. invalid client / scope).
+    const htmlMsg =
+      text.match(/class="more-data"[^>]*>([^<]+)/)?.[1]?.trim() ||
+      text.match(/<h1>([^<]+)<\/h1>/)?.[1]?.trim();
+    if (!res.ok) {
+      throw new Error(
+        mapFinnotechError({
+          status: res.status,
+          message: htmlMsg || text.slice(0, 160),
+          raw: { html: true },
+        })
+      );
+    }
+  }
   if (!res.ok) {
+    const errObj = data.error as { message?: string } | undefined;
     throw new Error(
-      mapFinnotechError({ status: res.status, message: data?.error?.message, raw: data })
+      mapFinnotechError({
+        status: res.status,
+        message: errObj?.message || (data.message as string | undefined),
+        raw: data,
+      })
     );
   }
-  return data.result || data;
+  return (data.result as unknown) || data;
 }
 
 /** SMS authorization — verify OTP */
-export async function smsVerify(params: { mobile: string; otp: string; trackId?: string }) {
+export async function smsVerify(params: {
+  mobile: string;
+  otp: string;
+  trackId?: string;
+  nid?: string;
+}) {
   const cfg = getFinnotechConfig();
   assertFinnotechConfig(cfg);
 
-  const res = await fetch(`${cfg.baseUrl}/dev/v2/oauth2/verify/sms`, {
+  const personNid = String(params.nid || "").trim();
+  if (!/^\d{10}$/.test(personNid)) {
+    throw new Error("کد ملی کاربر برای تایید پیامکی الزامی است.");
+  }
+
+  const res = await gatewayFetch(`${cfg.baseUrl}/dev/v2/oauth2/verify/sms`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: basicAuthHeader(cfg.clientId, cfg.clientSecret),
+      Accept: "application/json",
+    },
     body: JSON.stringify({
       mobile: params.mobile,
       otp: params.otp,
       trackId: params.trackId,
+      nid: personNid,
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -171,26 +238,36 @@ export async function smsVerify(params: { mobile: string; otp: string; trackId?:
   return data.result || data;
 }
 
-/** Exchange auth code for token */
+/** Exchange auth code for token — nid must be the person being inquired (not the env client NID). */
 export async function smsToken(params: {
   code: string;
   scopes?: string;
+  nid?: string;
 }): Promise<string> {
   const cfg = getFinnotechConfig();
   assertFinnotechConfig(cfg);
 
-  const res = await fetch(`${cfg.baseUrl}/dev/v2/oauth2/token`, {
+  const personNid = String(params.nid || "").trim();
+  if (!/^\d{10}$/.test(personNid)) {
+    throw new Error("کد ملی کاربر برای صدور توکن پیامکی الزامی است.");
+  }
+
+  const res = await gatewayFetch(`${cfg.baseUrl}/dev/v2/oauth2/token`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: basicAuthHeader(cfg.clientId, cfg.clientSecret),
+      Accept: "application/json",
     },
     body: JSON.stringify({
       grant_type: "authorization_code",
       code: params.code,
+      auth_type: "SMS",
       redirect_uri: cfg.redirectUri,
-      nid: cfg.nid,
-      scopes: params.scopes,
+      bank: cfg.bank,
+      nid: personNid,
+      // Finnotech token endpoint expects comma-separated scopes.
+      scopes: params.scopes ? scopesForToken(params.scopes) : undefined,
     }),
   });
 

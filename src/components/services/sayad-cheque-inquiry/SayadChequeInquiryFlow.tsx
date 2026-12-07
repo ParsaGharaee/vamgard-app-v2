@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   FileCheck,
@@ -24,7 +24,8 @@ import {
   SayadIdInput,
   isValidSayadId,
 } from "../shared/inputs/SayadIdInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 type ReceiverIdType = "1" | "2";
 
@@ -157,62 +158,39 @@ export default function SayadChequeInquiryFlow() {
       return;
     }
 
-    const resolvedIdCode = idType === "1" ? userNid : legalId;
+    const normalizedUserNid = toEnDigits(userNid || "").trim();
+    const normalizedLegalId = toEnDigits(legalId || "").trim();
+    const normalizedSayadId = toEnDigits(sayadId || "").trim();
+    const normalizedShahabId = toEnDigits(shahabId || "").trim();
+    const resolvedIdCode = idType === "1" ? normalizedUserNid : normalizedLegalId;
 
     setLoading(true);
     try {
-      // GET /credit/v2/clients/{clientId}/users/${userNid}/sms/sayadChequeInquiry?sayadId=${sayadId}&idCode=${resolvedIdCode}&idType=${idType}${shahabId ? `&shahabId=${shahabId}` : ""}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "7113b244-3c01-44f1-b395-e3ab464cfeaa",
-        result: {
-          message: "استعلام چک با موفقیت انجام شد",
-          referenceId: "25161234064321",
-          sayadId,
-          branchCode: "5502227",
-          bankCode: "57",
-          amount: 100000000,
-          dueDate: "14051027",
-          description: "بابت تسویه فاکتور فروش",
-          serialNo: "283331",
-          seriesNo: "9999",
-          fromIban: "IR550770000000104272127001",
-          reason: "POSA",
-          currency: 1,
-          chequeStatus: 1,
-          chequeType: 1,
-          chequeMedia: 1,
-          blockStatus: 0,
-          guaranteeStatus: 1,
-          locked: 0,
-          holders: [
-            {
-              idCode: resolvedIdCode,
-              idType: Number(idType),
-              name: idType === "1" ? "چارلز بوکوفسکی" : "شرکت فینوتک پارس",
-            },
-          ],
-          signers: [
-            {
-              name: "آلبر کامو",
-              legalStamp: 0,
-            },
-          ],
-          lockerBankCode: "",
-          lockerBranchCode: "",
-          issueDate: "14051025143237",
-          toIban: null,
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/credit/v2/clients/{clientId}/users/{user}/sms/sayadChequeInquiry",
+        pathParams: { user: String(normalizedUserNid) },
+        query: {
+          sayadId: String(normalizedSayadId),
+          idCode: String(resolvedIdCode),
+          idType: String(idType),
+          ...(normalizedShahabId ? { shahabId: String(normalizedShahabId) } : {}),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "credit-v2-clients-client-id-users-user-sms-sayad-cheque-inquiry-get-sms-get",
+        scope: "credit:sms-sayady-cheque-inquiry:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as SayadChequeResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام چک صیاد. لطفاً از صحت شناسه صیاد و اطلاعات وارد شده اطمینان حاصل کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام چک صیاد. لطفاً از صحت شناسه صیاد و اطلاعات وارد شده اطمینان حاصل کنید.",
       );
     } finally {
       setLoading(false);

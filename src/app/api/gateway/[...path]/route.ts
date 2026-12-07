@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const SESSION_HEADER = "x-app-session";
 
@@ -25,10 +26,9 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
   headers.set("Accept", "application/json");
   headers.set("X-App-Key", key);
 
-  const session =
-    req.headers.get(SESSION_HEADER) ||
-    req.headers.get("X-App-Session") ||
-    req.cookies.get("X-App-Session")?.value;
+  // Only trust explicit per-request session header — never shared cookies,
+  // so concurrent localtunnel users don't inherit each other's account.
+  const session = req.headers.get(SESSION_HEADER) || req.headers.get("X-App-Session");
   if (session) headers.set("X-App-Session", session);
 
   const contentType = req.headers.get("content-type");
@@ -51,6 +51,9 @@ async function proxy(req: NextRequest, pathSegments: string[]) {
     const resHeaders = new Headers();
     const ct = upstream.headers.get("content-type");
     if (ct) resHeaders.set("Content-Type", ct);
+    resHeaders.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    resHeaders.set("Pragma", "no-cache");
+    resHeaders.set("Vary", "X-App-Session, Authorization");
 
     // Never forward upstream Set-Cookie — keeps vamgard.org web sessions isolated from the app BFF.
 

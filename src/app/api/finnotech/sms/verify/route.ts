@@ -12,9 +12,17 @@ export async function POST(req: NextRequest) {
     const otp = String(body.otp || "");
     const trackId = body.trackId ? String(body.trackId) : undefined;
     const serviceId = String(body.serviceId || "");
+    const nid = String(body.nid || body.nationalCode || "").replace(/\D/g, "");
     const service = getServiceById(serviceId);
 
-    const verified = await smsVerify({ mobile, otp, trackId });
+    if (!/^\d{10}$/.test(nid)) {
+      return NextResponse.json(
+        { ok: false, error: "کد ملی برای تایید پیامکی الزامی است." },
+        { status: 400 },
+      );
+    }
+
+    const verified = await smsVerify({ mobile, otp, trackId, nid });
     const code = verified.code || verified.authorizationCode || verified.authCode;
     if (!code) {
       return NextResponse.json(
@@ -23,12 +31,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const scopes =
+      String(body.scopes || "").trim() || service?.scope || undefined;
     const accessToken = await smsToken({
       code: String(code),
-      scopes: service?.scope,
+      scopes,
+      nid,
     });
 
-    return NextResponse.json({ ok: true, accessToken, result: verified });
+    return NextResponse.json({ ok: true, accessToken, result: verified, nid });
   } catch (err: unknown) {
     return NextResponse.json(
       {

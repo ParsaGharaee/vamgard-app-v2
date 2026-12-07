@@ -53,6 +53,7 @@ export async function gatewayFetch<T = GatewayJson>(
       ...opts,
       headers,
       body,
+      cache: "no-store",
     });
 
     let data = {} as T;

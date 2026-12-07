@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   IdCard,
@@ -15,7 +15,8 @@ import {
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
 import { MobileInput, isValidMobile } from "../shared/inputs/MobileInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface LicenseItem {
   barCode: string;
@@ -27,6 +28,7 @@ interface LicenseItem {
   licenseStatus: string;
   licenseType: string;
   licenseValidityPeriod: string;
+  licenseHolder?: string;
 }
 
 interface LicenseCheckResult {
@@ -48,6 +50,9 @@ const formatIssueDate = (raw?: string) => {
   }).format(date);
 };
 
+const safeText = (value?: string) =>
+  value && String(value).trim() ? String(value) : "نامشخص";
+
 export default function LicenseCheckFlow() {
   const [loading, setLoading] = useState(false);
   const [generalError, setGeneralError] = useState("");
@@ -62,45 +67,34 @@ export default function LicenseCheckFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidNationalCode(nationalID) || !isValidMobile(mobile)) return;
+    const normalizedNationalId = toEnDigits(nationalID || "").trim();
+    const normalizedMobile = toEnDigits(mobile || "").trim();
+    if (!isValidNationalCode(normalizedNationalId) || !isValidMobile(normalizedMobile)) return;
 
     setLoading(true);
     try {
-      // POST /kyc/v2/clients/{clientId}/licenseCheckInquiry?trackId=${crypto.randomUUID()}
-      // Body: { nationalID, mobile }
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-KCGO-20099900000",
-        trackId: "2ed30b25-85fc-4022-bad9-9c9a7beec475",
-        result: {
-          licenses: [
-            {
-              barCode: "00692767417000000000",
-              issueDate: "06/13/2023 00:00:00",
-              firstname: "کریم",
-              lastname: "کریمی",
-              nationalCode: nationalID,
-              licenseNumber: "9607173353",
-              licenseStatus: "اسکن شده ناجی پاس",
-              licenseType: "پایه سوم",
-              licenseValidityPeriod: "10",
-            },
-          ],
-          licenseStatus: {
-            code: "G00000",
-            description: "درخواست با موفقیت انجام شد.",
-          },
+      const live = await inquireRaw({
+        method: "POST",
+        path: "/kyc/v2/clients/{clientId}/licenseCheckInquiry",
+        body: {
+          nationalID: String(normalizedNationalId),
+          mobile: String(normalizedMobile),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "kyc-license-check-inquiry-post",
+        scope: "kyc:cc-license-check-inquiry:post",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as LicenseCheckResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در استعلام وضعیت گواهینامه. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در استعلام وضعیت گواهینامه. لطفاً مجدداً تلاش کنید.",
       );
     } finally {
       setLoading(false);
@@ -206,22 +200,25 @@ export default function LicenseCheckFlow() {
                         </span>
                         <div>
                           <div className="text-sm font-extrabold text-ink">
-                            گواهینامه {lic.licenseType}
+                            گواهینامه {safeText(lic.licenseType)}
                           </div>
                           <div className="text-[11px] text-silver mt-0.5">
-                            {lic.firstname} {lic.lastname}
+                            {safeText(
+                              [lic.firstname, lic.lastname].filter(Boolean).join(" ").trim() ||
+                                lic.licenseHolder,
+                            )}
                           </div>
                         </div>
                       </div>
 
                       <span className="shrink-0 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold text-emerald-500">
-                        {lic.licenseStatus}
+                        {safeText(lic.licenseStatus)}
                       </span>
                     </div>
 
                     <InfoRow
                       label="شماره گواهینامه"
-                      value={fa(lic.licenseNumber)}
+                      value={lic.licenseNumber ? fa(lic.licenseNumber) : "نامشخص"}
                     />
                     <InfoRow
                       label="تاریخ صدور"
@@ -237,7 +234,9 @@ export default function LicenseCheckFlow() {
                       value={
                         <span className="inline-flex items-center gap-1 text-brand font-extrabold">
                           <Clock size={13} />
-                          {fa(lic.licenseValidityPeriod)} سال
+                          {lic.licenseValidityPeriod
+                            ? `${fa(lic.licenseValidityPeriod)} سال`
+                            : "نامشخص"}
                         </span>
                       }
                     />
@@ -249,7 +248,7 @@ export default function LicenseCheckFlow() {
                           dir="ltr"
                         >
                           <Barcode size={13} className="text-silver" />
-                          {fa(lic.barCode)}
+                          {lic.barCode ? fa(lic.barCode) : "نامشخص"}
                         </span>
                       }
                     />

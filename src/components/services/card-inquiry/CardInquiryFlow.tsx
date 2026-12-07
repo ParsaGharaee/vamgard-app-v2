@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import { CreditCard, ShieldAlert, ShieldCheck, Clock, Landmark } from "lucide-react";
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
@@ -6,7 +6,8 @@ import {
   CardNumberInput,
   isValidCardNumber,
 } from "../shared/inputs/CardNumberInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface CardInquiryResult {
   destCard: string;
@@ -30,31 +31,29 @@ export default function CardInquiryFlow() {
     setGeneralError("");
     setShowFormErrors(true);
 
-    if (!isValidCardNumber(card)) return;
+    const normalizedCard = toEnDigits(card || "").trim();
+    if (!isValidCardNumber(normalizedCard)) return;
 
     setLoading(true);
     try {
-      // GET /mpg/v2/clients/{clientId}/cards/${card}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        result: {
-          destCard: `xxxx-xxxx-xxxx-${card.slice(-4)}`,
-          name: "علی آقایی",
-          result: "0",
-          description: "موفق",
-          doTime: "1403/08/15 12:32:04",
-          bankName: "بانک تجارت",
-        },
-        status: "DONE",
-        trackId: "get-cardInfo-0232",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/mpg/v2/clients/{clientId}/cards/{card}",
+        pathParams: { card: normalizedCard },
+        serviceId: "mpg-card-information-get",
+        scope: "card:information:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as CardInquiryResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError("خطا در استعلام اطلاعات کارت. لطفاً مجدداً تلاش کنید.");
+    } catch (e) {
+      setGeneralError(
+        e instanceof Error ? e.message : "خطا در استعلام اطلاعات کارت. لطفاً مجدداً تلاش کنید.",
+      );
     } finally {
       setLoading(false);
     }

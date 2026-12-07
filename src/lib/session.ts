@@ -20,7 +20,7 @@ export type AppUser = {
 const KEY = "vamgard_session_v1";
 
 export function loadSession(): AppUser {
-  if (typeof window === "undefined") return { loggedIn: true };
+  if (typeof window === "undefined") return { loggedIn: false };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return { loggedIn: false };

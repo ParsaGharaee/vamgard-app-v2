@@ -18,8 +18,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "شماره موبایل نامعتبر است." }, { status: 400 });
     }
 
-    const result = await smsAuthorize({ mobile, scopes: service.scope });
-    return NextResponse.json({ ok: true, result });
+    // Allow composite scopes (e.g. submit + inquiry) so one SMS token can finish the whole report.
+    const scopes = String(body.scopes || service.scope).trim() || service.scope;
+    const result = await smsAuthorize({ mobile, scopes });
+    return NextResponse.json({ ok: true, result, scopes });
   } catch (err: unknown) {
     return NextResponse.json(
       {

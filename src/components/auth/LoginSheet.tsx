@@ -6,9 +6,12 @@ import { MobileInput, isValidMobile } from "@/src/components/services/shared/inp
 import { OtpInput } from "@/src/components/services/shared/inputs/OtpInput";
 import { VamButton } from "@/src/components/services/shared";
 import { fa } from "@/src/lib/format";
-import { loadSession, saveSession, type AppUser } from "@/src/lib/session";
-
-const VALID_DEMO_OTP = "1234";
+import { clearSession, loadSession, saveSession, type AppUser } from "@/src/lib/session";
+import { gatewayFetch } from "@/src/lib/gateway/client";
+import { syncWalletFromGateway } from "@/src/lib/walletLive";
+import { replaceCreditHistoryFromServer, replaceServiceHistoryFromServer } from "@/src/lib/historyStore";
+import { hydrateSessionFromVault } from "@/src/lib/profileIdentity";
+import { syncAccountFromGateway } from "@/src/lib/accountSync";
 
 type Props = {
   open: boolean;
@@ -16,14 +19,19 @@ type Props = {
   title?: string;
   subtitle?: string;
   onSuccess?: (user: AppUser) => void;
+  /** @deprecated Name is no longer collected at login/register. */
+  defaultName?: string;
+  /** When true, sheet cannot be dismissed until OTP succeeds. */
+  required?: boolean;
 };
 
 export function LoginSheet({
   open,
   onClose,
   title = "ورود یا ثبت‌نام در وامگرد",
-  subtitle = "شماره موبایل خود را وارد کنید تا کد تأیید ۴ رقمی برای شما ارسال شود.",
+  subtitle = "شماره موبایل خود را وارد کنید تا کد تأیید برای شما ارسال شود.",
   onSuccess,
+  required = false,
 }: Props) {
   const [step, setStep] = useState<"phone" | "otp" | "success">("phone");
   const [mobile, setMobile] = useState("");
@@ -31,6 +39,7 @@ export function LoginSheet({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [otpKey, setOtpKey] = useState(0);
+  const [digitCount, setDigitCount] = useState(5);
 
   useEffect(() => {
     if (!open) {
@@ -39,6 +48,9 @@ export function LoginSheet({
       setError(null);
       setLoading(false);
       setOtpKey(0);
+      setMobile("");
+    } else {
+      setMobile("");
     }
   }, [open]);
 
@@ -50,8 +62,22 @@ export function LoginSheet({
     if (!isValidMobile(mobile)) return;
 
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 450));
+    const res = await gatewayFetch<{ digitCount?: number; cooldownSeconds?: number }>(
+      "auth/send-otp",
+      {
+        method: "POST",
+        json: { mobile },
+        noSession: true,
+      },
+    );
     setLoading(false);
+    if (!res.ok) {
+      setError(res.error || res.message || "ارسال کد تأیید ناموفق بود.");
+      return;
+    }
+    if (typeof res.data.digitCount === "number" && res.data.digitCount > 0) {
+      setDigitCount(res.data.digitCount);
+    }
     setStep("otp");
   };
 
@@ -59,45 +85,70 @@ export function LoginSheet({
     if (code.length < 4) return;
     setLoading(true);
     setError(null);
-    await new Promise((r) => setTimeout(r, 500));
 
-    if (code !== VALID_DEMO_OTP) {
+    const verify = await gatewayFetch<{
+      sessionToken?: string;
+      user?: { name?: string; mobile?: string; walletBalanceToman?: number };
+    }>("auth/verify-otp", {
+      method: "POST",
+      // Silent default only — name is not collected in UI. Gateway may still accept/ignore it.
+      json: { mobile, code, name: "کاربر وام‌گرد" },
+      noSession: true,
+    });
+
+    if (!verify.ok) {
       setLoading(false);
-      setError("کد تأیید واردشده اشتباه است. لطفاً دوباره تلاش کنید.");
+      setError(verify.error || verify.message || "کد تأیید واردشده اشتباه است.");
       setOtpKey((k) => k + 1);
       return;
     }
 
-    const prev = loadSession();
-    const nextUser: AppUser = {
-      ...prev,
-      loggedIn: true,
-      mobile,
-    };
+    const token = typeof verify.data.sessionToken === "string" ? verify.data.sessionToken : "";
+    if (!token) {
+      setLoading(false);
+      setError("نشست کاربری ساخته نشد. دوباره تلاش کنید.");
+      setOtpKey((k) => k + 1);
+      return;
+    }
 
+    // Drop previous visitor's local session/history before writing the new account.
+    clearSession();
+    replaceServiceHistoryFromServer([]);
+    replaceCreditHistoryFromServer([]);
+
+    const nextUser: AppUser = {
+      loggedIn: true,
+      mobile: verify.data.user?.mobile || mobile,
+      name: verify.data.user?.name || "کاربر وام‌گرد",
+      sessionToken: token,
+      // Start clean — NID/city/job come only from this mobile's vault / server profile.
+    };
     saveSession(nextUser);
+    hydrateSessionFromVault(nextUser);
+    void syncAccountFromGateway().then(() => {
+      void syncWalletFromGateway();
+    });
+
     setLoading(false);
     setStep("success");
 
     setTimeout(() => {
       onClose();
-      onSuccess?.(nextUser);
+      onSuccess?.(loadSession());
     }, 1200);
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[2px]"
-      onClick={step === "success" ? undefined : onClose}
+      onClick={required || step === "success" ? undefined : onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-[430px] rounded-t-[30px] border-t border-line/10 bg-card px-5 pb-8 pt-3 shadow-2xl animate-in slide-in-from-bottom-8 duration-200"
       >
-        {/* دستگیره باتن‌شیت */}
         <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-line/20" />
 
-        {/* هدر (در حالت موفقیت مخفی می‌شود) */}
         {step !== "success" && (
           <div className="mb-4 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -121,23 +172,31 @@ export function LoginSheet({
               <h3 className="text-base font-extrabold text-ink">{title}</h3>
             </div>
 
-            <button
-              type="button"
-              onClick={onClose}
-              className="grid h-9 w-9 place-items-center rounded-full bg-tile text-ink active:scale-95 transition-transform"
-              aria-label="بستن"
-            >
-              <X size={18} />
-            </button>
+            {!required && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="grid h-9 w-9 place-items-center rounded-full bg-tile text-ink active:scale-95 transition-transform"
+                aria-label="بستن"
+              >
+                <X size={18} />
+              </button>
+            )}
           </div>
         )}
 
-        {/* مرحله ۱: ورود شماره موبایل */}
         {step === "phone" && (
           <div className="space-y-3">
             <p className="text-right text-xs leading-6 text-silver">{subtitle}</p>
 
             <MobileInput value={mobile} onChange={setMobile} showErrors={showErrors} />
+
+            {error && (
+              <div className="flex items-center justify-center gap-1.5 rounded-xl border border-red-500/20 bg-red-500/10 px-3 py-2 text-xs font-bold text-red-400">
+                <ShieldAlert size={15} className="shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
 
             <VamButton className="mt-2" loading={loading} onClick={handleSendOtp}>
               دریافت کد تأیید
@@ -145,22 +204,20 @@ export function LoginSheet({
           </div>
         )}
 
-        {/* مرحله ۲: ورود کد ۴ رقمی */}
         {step === "otp" && (
           <div className="space-y-4">
             <div className="rounded-2xl border border-brand/15 bg-brand/5 p-3.5 text-center">
               <div className="flex items-center justify-center gap-1.5 text-xs font-extrabold text-brand">
                 <ShieldCheck size={16} />
-                <span>کد ۴ رقمی به شماره {fa(mobile)} ارسال شد</span>
+                <span>
+                  کد {fa(digitCount)} رقمی به شماره {fa(mobile)} ارسال شد
+                </span>
               </div>
-              <p className="mt-1 text-[11px] text-silver">
-                کد تست ورود: <span className="font-black text-ink">{fa(VALID_DEMO_OTP)}</span>
-              </p>
             </div>
 
             <OtpInput
               key={otpKey}
-              length={4}
+              length={digitCount}
               onComplete={handleVerifyOtp}
               loading={loading}
               error={error || undefined}
@@ -186,7 +243,6 @@ export function LoginSheet({
           </div>
         )}
 
-        {/* مرحله ۳: پیام موفقیت ورود */}
         {step === "success" && (
           <div className="flex flex-col items-center justify-center py-6 text-center animate-in zoom-in-95 duration-200">
             <span className="grid h-16 w-16 place-items-center rounded-full bg-emerald-500/15 text-emerald-500">

@@ -25,7 +25,7 @@ export function ServicePriceBar({ priceToman, serviceTitle }: Props) {
       <div className="flex items-start gap-2 text-[11px] leading-5 text-silver">
         <Info size={15} className="mt-0.5 shrink-0 text-brand" />
         <span>
-          هزینه {serviceTitle ? `درخواست «${serviceTitle}»` : "این درخواست"} در صورت کافی بودن موجودی کیف پول، به‌صورت مستقیم کسر و استعلام بلافاصله انجام می‌شود.
+          هزینه {serviceTitle ? `درخواست «${serviceTitle}»` : "این درخواست"} قبل از استعلام از شما گرفته می‌شود؛ با زدن دکمه، شیت پرداخت باز می‌شود (کیف پول یا درگاه).
         </span>
       </div>
 

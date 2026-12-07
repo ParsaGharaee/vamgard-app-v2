@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   IdCard,
@@ -22,7 +22,8 @@ import {
   NationalCardSerialInput,
   isValidNationalCardSerial,
 } from "../shared/inputs/NationalCardSerialInput";
-import { fa } from "@/src/lib/format";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface NationalCardImageResult {
   trackingCode: string;
@@ -52,41 +53,43 @@ export default function NationalCardImageFlow() {
   const handleInquiry = async () => {
     setGeneralError("");
     setShowFormErrors(true);
+    const normalizedNationalCode = toEnDigits(nationalCode || "").trim();
+    const normalizedBirthDate = toEnDigits(birthDate || "").trim();
+    const normalizedSerial = toEnDigits(serial || "").trim();
 
     if (
-      !isValidNationalCode(nationalCode) ||
-      !isValidBirthDate(birthDate) ||
-      !isValidNationalCardSerial(serial)
+      !isValidNationalCode(normalizedNationalCode) ||
+      !isValidBirthDate(normalizedBirthDate) ||
+      !isValidNationalCardSerial(normalizedSerial)
     ) {
       return;
     }
 
     setLoading(true);
     try {
-      // GET /facility/v2/clients/{clientId}/nationalCardImage?trackId=${crypto.randomUUID()}&nationalCode=${nationalCode}&birthDate=${encodeURIComponent(birthDate)}&serial=${serial}
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "43d70b50-c767-4ef6-b220-202610782b05",
-        result: {
-          trackingCode: "123456",
-          // در حالت واقعی رشته خام base64 JPEG از فینوتک برمی‌گردد
-          image:
-            "data:image/svg+xml;utf8," +
-            encodeURIComponent(
-              `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="400" viewBox="0 0 320 400"><rect width="320" height="400" rx="16" fill="#e2e8f0"/><circle cx="160" cy="145" r="58" fill="#94a3b8"/><path d="M70 340c10-65 55-95 90-95s80 30 90 95" fill="#94a3b8"/></svg>`
-            ),
-          message: "",
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/facility/v2/clients/{clientId}/nationalCardImage",
+        query: {
+          nationalCode: String(normalizedNationalCode),
+          birthDate: String(normalizedBirthDate),
+          serial: String(normalizedSerial),
         },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+        serviceId: "facility-national-card-image-get",
+        scope: "facility:national-card-image:get",
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackId || ""));
+      setResult(payload as NationalCardImageResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در دریافت تصویر کارت ملی. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در دریافت تصویر کارت ملی. لطفاً مجدداً تلاش کنید.",
       );
     } finally {
       setLoading(false);

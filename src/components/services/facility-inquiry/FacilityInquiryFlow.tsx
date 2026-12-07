@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Landmark,
@@ -14,7 +14,11 @@ import {
   NationalCodeInput,
   isValidNationalCode,
 } from "../shared/inputs/NationalCodeInput";
-import { fa } from "@/src/lib/format";
+import { MobileInput, isValidMobile } from "../shared/inputs/MobileInput";
+import { OtpInput } from "../shared/inputs/OtpInput";
+import { fa, toEnDigits } from "@/src/lib/format";
+import { authorizeSms, inquireRaw, verifySms } from "@/src/lib/finnotech/api-client";
+import { rememberPersonNationalCode } from "@/src/lib/profileIdentity";
 
 interface FacilityItem {
   bankCode?: string;
@@ -50,7 +54,10 @@ interface FacilityItem {
 
 interface FacilityInquiryResult {
   user: string;
-  name: string;
+  name?: string;
+  firstName?: string;
+  lastName?: string;
+  fullName?: string;
   facilityTotalAmount: string;
   facilityDebtTotalAmount: string;
   facilityPastExpiredTotalAmount: string;
@@ -60,9 +67,13 @@ interface FacilityInquiryResult {
   facilityList: FacilityItem[];
 }
 
+const SERVICE_ID =
+  "credit-v2-clients-client-id-users-user-sms-facility-inquiry-get-inquiry-get";
+
 const parseAmount = (val?: string | number | null) => {
   if (val === undefined || val === null || val === "") return 0;
-  const num = Number(val);
+  const normalized = toEnDigits(String(val)).replace(/[,\s]/g, "");
+  const num = Number(normalized);
   return Number.isFinite(num) ? num : 0;
 };
 
@@ -78,89 +89,206 @@ const formatCompactJalali = (raw?: string) => {
   return fa(raw);
 };
 
+const pick = (...values: unknown[]) =>
+  values.find((v) => v !== undefined && v !== null && String(v).trim() !== "");
+
+const scoreFacilityPayload = (payload: any): number => {
+  const core = payload?.data && typeof payload.data === "object" ? payload.data : payload;
+  const listRaw = core?.facilityList ?? core?.FacilityList ?? core?.facilities ?? [];
+  const list = Array.isArray(listRaw) ? listRaw.length : 0;
+  const total = parseAmount(payload?.facilityTotalAmount);
+  const debt = parseAmount(payload?.facilityDebtTotalAmount);
+  const past = parseAmount(payload?.facilityPastExpiredTotalAmount);
+  const deferred = parseAmount(payload?.facilityDeferredTotalAmount);
+  const suspicious = parseAmount(payload?.facilitySuspiciousTotalAmount);
+  return list * 10 + (total > 0 ? 5 : 0) + (debt > 0 ? 4 : 0) + (past > 0 ? 3 : 0) + (deferred > 0 ? 3 : 0) + (suspicious > 0 ? 3 : 0);
+};
+
 export default function FacilityInquiryFlow() {
+  const [step, setStep] = useState<1 | 2>(1);
   const [loading, setLoading] = useState(false);
   const [generalError, setGeneralError] = useState("");
   const [showFormErrors, setShowFormErrors] = useState(false);
 
   const [userNid, setUserNid] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [smsTrackId, setSmsTrackId] = useState("");
+  const [otpKey, setOtpKey] = useState(0);
+  const [otpError, setOtpError] = useState("");
   const [result, setResult] = useState<FacilityInquiryResult | null>(null);
   const [trackId, setTrackId] = useState("");
+  const [debugSmsPayload, setDebugSmsPayload] = useState<unknown>(null);
+  const [debugFallbackPayload, setDebugFallbackPayload] = useState<unknown>(null);
+  const [debugChosenSource, setDebugChosenSource] = useState<"sms" | "fallback">("sms");
+  const normalizedNid = toEnDigits(userNid || "").trim();
+  const normalizedMobile = toEnDigits(mobile || "").trim();
 
-  const handleInquiry = async () => {
+  const handleSendOtp = async () => {
     setGeneralError("");
+    setOtpError("");
     setShowFormErrors(true);
 
-    if (!isValidNationalCode(userNid)) return;
+    if (!isValidNationalCode(normalizedNid) || !isValidMobile(normalizedMobile)) return;
 
     setLoading(true);
     try {
-      // GET /credit/v2/clients/{clientId}/users/${userNid}/facilityInquiry
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        result: {
-          user: userNid,
-          name: "امیر قریشی مقدم",
-          facilityTotalAmount: "324921522",
-          facilityDebtTotalAmount: "101017180",
-          facilityPastExpiredTotalAmount: "0",
-          facilityDeferredTotalAmount: "0",
-          facilitySuspiciousTotalAmount: "0",
-          dishonored: "",
-          facilityList: [
-            {
-              bankCode: "14",
-              branchCode: "91182",
-              branchDescription: "بانک مسکن - مسکن - تهران - پارک دانشجو تهران",
-              pastExpiredAmount: "0",
-              deferredAmount: "0",
-              suspiciousAmount: "0",
-              debtorTotalAmount: "101017180",
-              type: "18",
-              amountOrginal: "180000000",
-              benefitAmount: "101017180",
-              FacilityBankCode: "14",
-              FacilityBranchCode: "02159",
-              FacilityBranch: "بانک مسکن - شهید نامجوی تهران",
-              FacilityRequestNo: "0215997049192414",
-              FacilityRequestType: "3",
-              FacilityCurrencyCode: "IRR",
-              FacilityPastExpiredAmount: "0",
-              FacilityDeferredAmount: "0",
-              FacilitySuspiciousAmount: "0",
-              FacilityDebtorTotalAmount: "1151155953",
-              FacilityType: "18",
-              FacilityStatus: "جاری",
-              FacilityAmountOrginal: "600000000",
-              FacilityBenefitAmount: "752873056",
-              FacilitySetDate: "13970430",
-              FacilityEndDate: "14090430",
-              FacilityAmountObligation: "0",
-              FacilityGroup: "اصلی",
-              FacilityMoratoriumDate: "0",
-            },
-          ],
-        },
-        status: "DONE",
-        trackId: "getfacility213454",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const auth = await authorizeSms(SERVICE_ID, normalizedMobile);
+      if (!auth?.ok) {
+        throw new Error(
+          (typeof auth?.error === "string" && auth.error) ||
+            "ارسال کد تایید پیامکی ناموفق بود.",
+        );
+      }
+      setSmsTrackId(String(auth.result?.trackId || auth.result?.smsTrackId || ""));
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام تسهیلات بانکی. لطفاً مجدداً تلاش کنید."
+      setStep(2);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در ارسال کد تایید.";
+      setGeneralError(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOtpComplete = async (code: string) => {
+    if (code.length < 4) return;
+    setGeneralError("");
+    setOtpError("");
+    setLoading(true);
+    try {
+      const verified = await verifySms({
+        serviceId: SERVICE_ID,
+        mobile: normalizedMobile,
+        otp: code,
+        trackId: smsTrackId || undefined,
+        nid: normalizedNid,
+        nationalCode: normalizedNid,
+      });
+      if (!verified?.ok) {
+        setOtpError(
+          (typeof verified?.error === "string" && verified.error) ||
+            "کد تایید اشتباه است.",
+        );
+        setOtpKey((k) => k + 1);
+        return;
+      }
+      void rememberPersonNationalCode(normalizedNid, {
+        contextMobile: normalizedMobile,
+      });
+      const smsAccessToken =
+        (typeof verified.accessToken === "string" && verified.accessToken) ||
+        (typeof verified.result?.accessToken === "string" &&
+          verified.result.accessToken) ||
+        undefined;
+
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/credit/v2/clients/{clientId}/users/{user}/sms/facilityInquiry",
+        pathParams: { user: String(normalizedNid) },
+        serviceId: SERVICE_ID,
+        scope: "credit:sms-facility-inquiry:get",
+        accessToken: smsAccessToken,
+      });
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+      let payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      let chosenTrackId = String(live.trackId || payload.trackingCode || "");
+      let chosenSource: "sms" | "fallback" = "sms";
+      setDebugSmsPayload(payload);
+      setDebugFallbackPayload(null);
+
+      // Some users receive empty data on sms inquiry; fallback to generic endpoint and keep richer response.
+      const fallback = await inquireRaw({
+        method: "GET",
+        path: "/credit/v2/clients/{clientId}/users/{user}/facilityInquiry",
+        pathParams: { user: String(normalizedNid) },
+      });
+      if (fallback.ok) {
+        const fallbackPayload =
+          (fallback.result as any)?.result ?? (fallback.result as any) ?? {};
+        setDebugFallbackPayload(fallbackPayload);
+        if (scoreFacilityPayload(fallbackPayload) > scoreFacilityPayload(payload)) {
+          payload = fallbackPayload;
+          chosenSource = "fallback";
+          chosenTrackId = String(
+            fallback.trackId || fallbackPayload.trackingCode || chosenTrackId,
+          );
+        }
+      }
+      setDebugChosenSource(chosenSource);
+
+      setTrackId(chosenTrackId);
+      const core =
+        payload?.data && typeof payload.data === "object" ? payload.data : payload;
+
+      const name = String(
+        pick(
+          core.name,
+          core.fullName,
+          [core.firstName, core.lastName].filter(Boolean).join(" ").trim(),
+        ) || "—",
       );
+      const normalizedFacilityList = Array.isArray(
+        core.facilityList ?? core.FacilityList ?? core.facilities,
+      )
+        ? (core.facilityList ?? core.FacilityList ?? core.facilities)
+        : [];
+
+      setResult({
+        ...(core as FacilityInquiryResult),
+        name,
+        user: String(
+          pick(core.user, core.nid, core.nationalCode, normalizedNid) ||
+            normalizedNid,
+        ),
+        facilityTotalAmount: String(
+          pick(core.facilityTotalAmount, core.totalFacilityAmount, 0) || "0",
+        ),
+        facilityDebtTotalAmount: String(
+          pick(core.facilityDebtTotalAmount, core.totalDebtAmount, 0) || "0",
+        ),
+        facilityPastExpiredTotalAmount: String(
+          pick(core.facilityPastExpiredTotalAmount, core.totalPastExpiredAmount, 0) || "0",
+        ),
+        facilityDeferredTotalAmount: String(
+          pick(core.facilityDeferredTotalAmount, core.totalDeferredAmount, 0) || "0",
+        ),
+        facilitySuspiciousTotalAmount: String(
+          pick(core.facilitySuspiciousTotalAmount, core.totalSuspiciousAmount, 0) || "0",
+        ),
+        dishonored: String(pick(core.dishonored, core.badDebtorStatus, "") || ""),
+        facilityList: normalizedFacilityList,
+      });
+      setShowFormErrors(false);
+      setStep(1);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام تسهیلات بانکی. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }
   };
 
   const resetForm = () => {
+    setStep(1);
     setUserNid("");
+    setMobile("");
+    setSmsTrackId("");
+    setOtpError("");
+    setOtpKey(0);
     setResult(null);
+    setDebugSmsPayload(null);
+    setDebugFallbackPayload(null);
+    setDebugChosenSource("sms");
     setTrackId("");
     setShowFormErrors(false);
     setGeneralError("");
@@ -187,10 +315,10 @@ export default function FacilityInquiryFlow() {
         )}
 
         {/* فرم ورودی */}
-        {!result && (
+        {!result && step === 1 && (
           <div className="animate-in slide-in-from-right-4 fade-in duration-300">
             <p className="text-xs text-silver leading-6 mb-6 text-right px-1">
-              کد ملی ۱۰ رقمی را وارد کنید تا فهرست تسهیلات جاری در تمام بانک‌ها، مانده بدهی، معوقات و وضعیت بدحسابی نمایش داده شود.
+              کد ملی و شماره موبایل مالک همان کد ملی را وارد کنید تا کد تایید ارسال و استعلام تسهیلات با دسترسی کامل انجام شود.
             </p>
 
             <NationalCodeInput
@@ -198,12 +326,50 @@ export default function FacilityInquiryFlow() {
               onChange={setUserNid}
               showErrors={showFormErrors}
             />
+            <MobileInput
+              value={mobile}
+              onChange={setMobile}
+              showErrors={showFormErrors}
+            />
 
             <div className="mt-6">
-              <VamButton loading={loading} onClick={handleInquiry}>
-                استعلام تسهیلات بانکی
+              <VamButton loading={loading} onClick={handleSendOtp}>
+                دریافت کد تایید و ادامه
               </VamButton>
             </div>
+          </div>
+        )}
+
+        {!result && step === 2 && (
+          <div className="surface rounded-[28px] border border-line/10 p-5 space-y-4 animate-in fade-in">
+            <div className="rounded-2xl border border-brand/20 bg-brand/5 p-3.5 text-center">
+              <div className="text-xs font-extrabold text-brand">
+                کد تایید به {fa(mobile)} ارسال شد
+              </div>
+              <p className="mt-1 text-[11px] text-silver">
+                کد تایید را وارد کنید تا استعلام تسهیلات انجام شود.
+              </p>
+            </div>
+
+            <OtpInput
+              key={otpKey}
+              length={5}
+              onComplete={handleOtpComplete}
+              loading={loading}
+              error={otpError || undefined}
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                setStep(1);
+                setOtpError("");
+                setGeneralError("");
+              }}
+              className="w-full py-1.5 text-center text-xs font-bold text-silver hover:text-brand"
+            >
+              بازگشت و ویرایش اطلاعات
+            </button>
           </div>
         )}
 
@@ -269,7 +435,7 @@ export default function FacilityInquiryFlow() {
                 </div>
               </div>
 
-              <InfoRow label="نام و نام خانوادگی" value={result.name} />
+              <InfoRow label="نام و نام خانوادگی" value={result.name || "—"} />
               <InfoRow label="کد ملی" value={fa(result.user)} />
               <InfoRow
                 label="مانده سررسید گذشته"
@@ -437,6 +603,32 @@ export default function FacilityInquiryFlow() {
             >
               استعلام جدید
             </button>
+
+            <details className="surface rounded-2xl p-4 border border-line/10">
+              <summary className="cursor-pointer text-xs font-extrabold text-silver">
+                نمایش داده خام پاسخ فینوتک (برای عیب‌یابی)
+              </summary>
+              <div className="mt-3 space-y-3 text-[11px]">
+                <div className="text-silver">
+                  منبع انتخاب‌شده:{" "}
+                  <span className="font-extrabold text-brand">
+                    {debugChosenSource === "sms" ? "sms/facilityInquiry" : "facilityInquiry"}
+                  </span>
+                </div>
+                <div>
+                  <div className="mb-1 text-silver font-bold">خروجی پیامکی:</div>
+                  <pre dir="ltr" className="overflow-auto rounded-xl bg-black/20 p-2 text-[10px] leading-5 text-ink">
+                    {JSON.stringify(debugSmsPayload, null, 2)}
+                  </pre>
+                </div>
+                <div>
+                  <div className="mb-1 text-silver font-bold">خروجی معمولی (fallback):</div>
+                  <pre dir="ltr" className="overflow-auto rounded-xl bg-black/20 p-2 text-[10px] leading-5 text-ink">
+                    {JSON.stringify(debugFallbackPayload, null, 2)}
+                  </pre>
+                </div>
+              </div>
+            </details>
           </div>
         )}
       </div>

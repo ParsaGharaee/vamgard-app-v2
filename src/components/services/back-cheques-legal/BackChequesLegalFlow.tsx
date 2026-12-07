@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   Building2,
@@ -12,6 +12,7 @@ import {
 import { InfoRow, ServiceHeader, VamButton } from "../shared";
 import { LegalIdInput, isValidLegalId } from "../shared/inputs/LegalIdInput";
 import { fa } from "@/src/lib/format";
+import { inquireRaw } from "@/src/lib/finnotech/api-client";
 
 interface LegalBackChequeItem {
   accountNumber: string;
@@ -66,40 +67,26 @@ export default function BackChequesLegalFlow() {
 
     setLoading(true);
     try {
-      // GET /credit/v2/clients/{clientId}/users/${legalId}/backChequesLegal
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        responseCode: "FN-CTKZ-20003000000",
-        trackId: "getBackCheques12312",
-        result: {
-          nid: null,
-          legalId,
-          name: "فینوتک پارس",
-          chequeList: [
-            {
-              accountNumber: "000000000013152586",
-              amount: "900000000",
-              backDate: "13960310",
-              bankCode: "18",
-              branchCode: "00167",
-              branchDescription: "بانک تجارت - فخررازی",
-              date: "13960310",
-              id: "090922111",
-              number: "0000887329",
-            },
-          ],
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const live = await inquireRaw({
+        method: "GET",
+        path: "/credit/v2/clients/{clientId}/users/{user}/backChequesLegal",
+        pathParams: { user: String(legalId) },
+      });
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
+        );
+      }
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult(payload as BackChequesLegalResult);
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در استعلام چک‌های برگشتی حقوقی. لطفاً مجدداً تلاش کنید."
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در استعلام چک‌های برگشتی حقوقی. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }

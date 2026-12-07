@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   FileCheck2,
@@ -11,15 +11,21 @@ import { InfoRow, ServiceHeader, VamButton } from "../shared";
 import {
   PdfFileInput,
   isValidPdfFile,
-  fileToRawBase64,
 } from "../shared/inputs/PdfFileInput";
 import { fa } from "@/src/lib/format";
+import { inquireUpload } from "@/src/lib/finnotech/api-client";
 
 type SignProvider = "pki" | "emzasan" | "sepidar";
 
 interface DigitalSignVerifyResult {
-  valid: boolean;
+  valid: boolean | string;
 }
+
+const asBool = (value: unknown): boolean => {
+  if (value === true) return true;
+  const s = String(value || "").toLowerCase().trim();
+  return s === "true" || s === "yes" || s === "valid" || s === "ok";
+};
 
 const PROVIDERS: Array<{ id: SignProvider; label: string }> = [
   { id: "pki", label: "PKI (پیش‌فرض)" },
@@ -45,36 +51,36 @@ export default function DigitalSignVerifyFlow() {
 
     setLoading(true);
     try {
-      const fileData = await fileToRawBase64(pdfFile!);
+      const formData = new FormData();
+      formData.append("pdf", pdfFile!);
+      formData.append("provider", provider);
 
-      // بررسی شروع بایت‌های PDF با %PDF (در Base64 معادل JVBERi0)
-      if (!fileData.startsWith("JVBERi0")) {
-        setGeneralError(
-          "فایل انتخاب‌شده یک سند PDF معتبر نیست (ساختار فایل با %PDF شروع نمی‌شود)."
+      const live = await inquireUpload({
+        method: "POST",
+        path: "/sign/v2/clients/{clientId}/digitalSign/verify",
+        serviceId: "sign-digital-sign-verify-post",
+        scope: "sign:digital-sign-verify:post",
+        formData,
+      });
+
+      if (!live.ok) {
+        throw new Error(
+          typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک",
         );
-        setLoading(false);
-        return;
       }
 
-      // POST /sign/v2/clients/{clientId}/digitalSign/verify?trackId=${crypto.randomUUID()}
-      // Body: { provider, pdf: { fileData } }
-      await new Promise((r) => setTimeout(r, 1500));
-
-      const mockResponse = {
-        trackId: "96483d07-4ca2-4461-b285-11adf3eec335",
-        result: {
-          valid: true,
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const payload = (live.result as any)?.result ?? (live.result as any) ?? {};
+      setTrackId(String(live.trackId || payload.trackingCode || ""));
+      setResult({
+        valid: payload.valid ?? payload.isValid ?? payload.status ?? false,
+      });
       setShowFormErrors(false);
-    } catch {
-      setGeneralError(
-        "خطا در بررسی اعتبار امضای دیجیتال فایل PDF. لطفاً مجدداً تلاش کنید."
-      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : "خطا در بررسی اعتبار امضای دیجیتال فایل PDF. لطفاً مجدداً تلاش کنید.";
+      setGeneralError(message);
     } finally {
       setLoading(false);
     }
@@ -142,7 +148,7 @@ export default function DigitalSignVerifyFlow() {
             <div className="surface rounded-2xl p-3.5 mb-6 border border-line/5 flex items-start gap-2.5 text-[11px] text-silver leading-5">
               <Info size={16} className="text-brand shrink-0 mt-0.5" />
               <span>
-                فایل انتخاب‌شده به‌صورت امن به Base64 تبدیل شده و صحت امضای دیجیتال آن بررسی می‌شود.
+                فایل PDF به‌صورت امن برای سرویس اعتبارسنجی ارسال شده و صحت امضای دیجیتال آن بررسی می‌شود.
               </span>
             </div>
 
@@ -169,23 +175,23 @@ export default function DigitalSignVerifyFlow() {
               {/* باکس وضعیت اعتبار امضا */}
               <div
                 className={`p-5 rounded-2xl mb-5 flex flex-col items-center justify-center gap-2 text-center border ${
-                  result.valid
+                  asBool(result.valid)
                     ? "bg-emerald-500/5 border-emerald-500/15 text-emerald-500"
                     : "bg-red-500/5 border-red-500/15 text-red-500"
                 }`}
               >
-                {result.valid ? (
+                {asBool(result.valid) ? (
                   <ShieldCheck size={34} />
                 ) : (
                   <ShieldX size={34} />
                 )}
                 <div className="text-base font-black">
-                  {result.valid
+                  {asBool(result.valid)
                     ? "امضای دیجیتال سند معتبر است"
                     : "امضای دیجیتال سند معتبر نیست"}
                 </div>
                 <div className="text-[11px] font-bold opacity-85">
-                  {result.valid
+                  {asBool(result.valid)
                     ? "اصالت امضا و عدم تغییر محتوای این فایل PDF تایید شد."
                     : "امضای موجود در این سند نامعتبر بوده یا فایل پس از امضا تغییر کرده است."}
                 </div>
@@ -216,10 +222,10 @@ export default function DigitalSignVerifyFlow() {
                 value={
                   <span
                     className={`font-extrabold ${
-                      result.valid ? "text-emerald-500" : "text-red-500"
+                      asBool(result.valid) ? "text-emerald-500" : "text-red-500"
                     }`}
                   >
-                    {result.valid ? "معتبر" : "نامعتبر"}
+                    {asBool(result.valid) ? "معتبر" : "نامعتبر"}
                   </span>
                 }
               />

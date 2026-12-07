@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 import { useState } from "react";
 import {
   ShieldAlert,
@@ -26,6 +26,7 @@ import {
   isValidLiveVideo,
 } from "../shared/inputs/LiveVideoInput";
 import { fa } from "@/src/lib/format";
+import { inquireUpload } from "@/src/lib/finnotech/api-client";
 
 interface VideoNationalCardResult {
   faceVerification: number;
@@ -66,25 +67,23 @@ export default function VideoNationalCardFlow() {
       formData.append("birthDate", birthDate);
       formData.append("serialNumber", serialNumber);
 
-      // POST /kyc/v2/clients/{clientId}/compareVideoWithNationalCardImage?trackId=${crypto.randomUUID()}
-      await new Promise((r) => setTimeout(r, 1800));
-
-      const mockResponse = {
-        responseCode: "FN-BRFH-20004210000",
-        trackId: "5ddcd262-2c28-467a-848d-7cef8de85c1c",
-        result: {
-          faceVerification: 95.7,
-          trackingCode: "123456",
-        },
-        status: "DONE",
-      };
-
-      setTrackId(mockResponse.trackId);
-      setResult(mockResponse.result);
+      const live = await inquireUpload({
+        method: "POST",
+        path: "/kyc/v2/clients/{clientId}/compareVideoWithNationalCardImage",
+        serviceId: "kyc-compare-video-with-national-card-image-post",
+        formData,
+      });
+      if (!live.ok) {
+        throw new Error(typeof live.error === "string" ? live.error : "خطا در استعلام فینوتک");
+      }
+      setTrackId(String(live.trackId || ""));
+      setResult(live.result as VideoNationalCardResult);
       setShowFormErrors(false);
-    } catch {
+    } catch (e) {
       setGeneralError(
-        "خطا در بررسی انطباق ویدئو با عکس کارت ملی. لطفاً مجدداً تلاش کنید."
+        e instanceof Error
+          ? e.message
+          : "خطا در بررسی انطباق ویدئو با عکس کارت ملی. لطفاً مجدداً تلاش کنید.",
       );
     } finally {
       setLoading(false);

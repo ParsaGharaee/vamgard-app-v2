@@ -18,6 +18,10 @@ export const BaseNumericInput = ({
         <input
           type="text"
           inputMode="numeric"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          name="vamgard-numeric"
           className={`w-full surface rounded-2xl py-3.5 pr-12 pl-4 text-[15px] font-bold outline-none transition-all duration-300 font-sans text-left tracking-widest
             ${error 
               ? "border border-red-500/40 focus:ring-4 focus:ring-red-500/10 bg-red-500/5 text-red-500" 

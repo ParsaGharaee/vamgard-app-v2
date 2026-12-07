@@ -22,10 +22,12 @@ import {
   MIN_WALLET_CHARGE,
   TrendPoint,
   WalletState,
-  chargeWallet,
   loadWallet,
   useWalletListener,
 } from "@/src/lib/walletStore";
+import { startWalletCharge, syncWalletFromGateway } from "@/src/lib/walletLive";
+import { loadSession } from "@/src/lib/session";
+import { LoginSheet } from "@/src/components/auth/LoginSheet";
 
 const PRESET_AMOUNTS = [100_000, 200_000, 500_000, 1_000_000];
 
@@ -135,12 +137,25 @@ export function WalletScreen() {
   const [chargeAmount, setChargeAmount] = useState(String(MIN_WALLET_CHARGE));
   const [charging, setCharging] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   const txSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setWallet(loadWallet());
-    return useWalletListener(() => setWallet(loadWallet()));
+    const unsub = useWalletListener(() => setWallet(loadWallet()));
+    void (async () => {
+      if (!loadSession().sessionToken) {
+        setWallet(loadWallet());
+        return;
+      }
+      setSyncing(true);
+      const res = await syncWalletFromGateway();
+      setSyncing(false);
+      if (res.ok) setWallet(res.state);
+      else setNote(res.error || "همگام‌سازی کیف پول ناموفق بود.");
+    })();
+    return unsub;
   }, []);
 
   const chargeNum = useMemo(() => Number(chargeAmount.replace(/\D/g, "")) || 0, [chargeAmount]);
@@ -148,18 +163,21 @@ export function WalletScreen() {
 
   const handleCharge = async () => {
     if (!chargeValid || charging) return;
-    setCharging(true);
-    setNote(null);
-    await new Promise((r) => setTimeout(r, 700));
-    const res = chargeWallet(chargeNum);
-    setCharging(false);
-    if (!res.ok) {
-      setNote(res.error || "خطا در شارژ کیف پول");
+    if (!loadSession().sessionToken) {
+      setLoginOpen(true);
       return;
     }
-    setWallet(res.state);
+    setCharging(true);
+    setNote(null);
+    const res = await startWalletCharge(chargeNum);
+    setCharging(false);
+    if (!res.ok || !res.paymentUrl) {
+      setNote(res.error || "خطا در اتصال به درگاه پرداخت");
+      return;
+    }
     setChargeOpen(false);
-    setNote(`کیف پول به مبلغ ${formatToman(chargeNum)} تومان شارژ شد.`);
+    setNote("در حال انتقال به درگاه پرداخت...");
+    window.location.href = res.paymentUrl;
   };
 
   return (
@@ -245,7 +263,8 @@ export function WalletScreen() {
         </Card>
 
         {/* آخرین تراکنش‌ها */}
-        <Card ref={txSectionRef} className="mx-4 mt-4 p-4">
+        <div ref={txSectionRef}>
+        <Card className="mx-4 mt-4 p-4">
           <div className="mb-3 flex items-center justify-between">
             <span className="text-sm font-extrabold">آخرین تراکنش‌ها</span>
             <History size={18} className="text-brand" />
@@ -300,6 +319,7 @@ export function WalletScreen() {
             </div>
           )}
         </Card>
+        </div>
 
         {/* بنر راهنما پایین صفحه */}
         <div className="mx-4 mt-4 flex items-center gap-3 rounded-2xl border border-brand/20 bg-brand/10 p-3.5 text-xs leading-6 text-ink">
@@ -360,6 +380,21 @@ export function WalletScreen() {
             </VamButton>
           </div>
         </div>
+      )}
+
+      <LoginSheet
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onSuccess={() => {
+          void syncWalletFromGateway().then((r) => {
+            if (r.ok) setWallet(r.state);
+          });
+        }}
+      />
+      {syncing && (
+        <p className="pointer-events-none absolute bottom-3 left-0 right-0 text-center text-[10px] text-silver">
+          همگام‌سازی با وام‌گرد...
+        </p>
       )}
     </div>
   );
