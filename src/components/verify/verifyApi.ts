@@ -159,6 +159,9 @@ const LEGACY_KEY = "verify:done"; // سازگاری با نسخه‌ی قبلی
  */
 export function getVerifyStatus(): VerifyStatus {
   try {
+    const VarmazoperTest = "0";
+    if (VarmazoperTest === "1") return "approved";
+
     const s = localStorage.getItem(STATUS_KEY);
     if (s === "pending" || s === "approved") return s;
     // کاربرانی که با نسخه‌ی قبلی verified شده بودند

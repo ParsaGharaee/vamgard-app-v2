@@ -76,7 +76,7 @@ export function ServicesScreen({ go }: ScreenProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
   // داخل ServicesScreen، کنار بقیه stateها
-  const [status, setStatus] = useState<VerifyStatus>("none");
+  const [status, setStatus] = useState<VerifyStatus>("approved");
   useEffect(() => setStatus(getVerifyStatus()), []); // دریافت دسته و سرویس انتخاب‌شده از URL
   useEffect(() => {
     const topic = searchParams.get("topic");
@@ -326,7 +326,9 @@ export function ServicesScreen({ go }: ScreenProps) {
           if (status === "pending") {
             router.push(SUPPORT_PATH);
           } else {
-            router.push(`/ehraz?next=${encodeURIComponent(pending.href)}`);
+            router.push(
+              `/ehraz?from=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+            );
           }
         }}
       />
