@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-
 import { serviceFilters, serviceTopics } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
 import { TitleBar } from "../layout/TitleBar";
-import { isVerified } from "../verify/verifyApi";
-
+import { getVerifyStatus, type VerifyStatus } from "../verify/verifyApi";
+import { useRouter, useSearchParams } from "next/navigation";
+import { AuthRequiredModal } from "./AuthRequiredModal"; // مسیر فایل مودال
+import type { ServiceItem } from "./data";
+const SUPPORT_PATH = "/profile/support";
 // مسیر آیکون دسته‌بندی‌ها
 function getTopicIcon(topicId: string): string {
   const fileName = topicId === "همه" ? "all" : topicId;
@@ -68,13 +70,14 @@ function getOneWordLabel(label: string): string {
 
 export function ServicesScreen({ go }: ScreenProps) {
   const [activeFilter, setActiveFilter] = useState<string>("همه");
-
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const [pending, setPending] = useState<ServiceItem | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const filterBarRef = useRef<HTMLDivElement | null>(null);
   // داخل ServicesScreen، کنار بقیه stateها
-  const [verified, setVerified] = useState(false);
-  useEffect(() => setVerified(isVerified()), []); // بعد از mount تا hydration به‌هم نخوره
-  // دریافت دسته و سرویس انتخاب‌شده از URL
+  const [status, setStatus] = useState<VerifyStatus>("none");
+  useEffect(() => setStatus(getVerifyStatus()), []); // دریافت دسته و سرویس انتخاب‌شده از URL
   useEffect(() => {
     const topic = searchParams.get("topic");
 
@@ -84,7 +87,6 @@ export function ServicesScreen({ go }: ScreenProps) {
       setActiveFilter("همه");
     }
   }, [searchParams]);
-
   // اسکرول به سرویس انتخاب‌شده
   useEffect(() => {
     const serviceId = searchParams.get("service");
@@ -233,11 +235,7 @@ export function ServicesScreen({ go }: ScreenProps) {
             <div className="grid grid-cols-4 gap-2.5">
               {topic.services.map((srv) => {
                 const selected = searchParams.get("service") === srv.id;
-                const href =
-                  srv.requiresAuth && !verified
-                    ? `/ehraz?next=${encodeURIComponent(srv.href)}`
-                    : srv.href;
-
+                const locked = srv.requiresAuth && status !== "approved";
                 const cardClass = `
     surface group relative flex h-[94px] min-w-0 flex-col
     items-center justify-start gap-1.5 rounded-2xl px-1.5 pt-2.5 pb-2
@@ -265,6 +263,7 @@ export function ServicesScreen({ go }: ScreenProps) {
                   </>
                 );
 
+                // سرویس غیرفعال
                 if (!srv.isActive) {
                   return (
                     <div
@@ -281,11 +280,27 @@ export function ServicesScreen({ go }: ScreenProps) {
                   );
                 }
 
+                // نیازمند احراز هویت: باز کردن مودال
+                if (locked) {
+                  return (
+                    <button
+                      key={srv.id}
+                      id={`service-${srv.id}`}
+                      type="button"
+                      onClick={() => setPending(srv)}
+                      className={`${cardClass} hover:border-brand/30 active:scale-[0.96]`}
+                    >
+                      {inner}
+                    </button>
+                  );
+                }
+
+                // دسترسی آزاد
                 return (
                   <Link
                     key={srv.id}
                     id={`service-${srv.id}`}
-                    href={href}
+                    href={srv.href}
                     className={`${cardClass} hover:border-brand/30 active:scale-[0.96]`}
                   >
                     {inner}
@@ -300,6 +315,21 @@ export function ServicesScreen({ go }: ScreenProps) {
           </section>
         ))}
       </div>
+      <AuthRequiredModal
+        open={!!pending}
+        variant={status === "pending" ? "pending" : "required"}
+        serviceName={pending?.t ?? ""}
+        onClose={() => setPending(null)}
+        onConfirm={() => {
+          if (!pending) return;
+          setPending(null);
+          if (status === "pending") {
+            router.push(SUPPORT_PATH);
+          } else {
+            router.push(`/ehraz?next=${encodeURIComponent(pending.href)}`);
+          }
+        }}
+      />
     </div>
   );
 }

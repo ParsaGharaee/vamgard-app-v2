@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import type { VerifyData } from "@/src/components/verify/types";
 import { useVideoRecorder } from "../verify/useVideoRecorder";
-import { toEnDigits } from "../verify/nationalCode";
+import { isValidNationalCode, toEnDigits } from "../verify/nationalCode";
 import { markVerified, submitVerification } from "../verify/verifyApi";
 import { Dropdown, type Option } from "./Dropdown";
 
@@ -54,7 +54,14 @@ const fmtTime = (s: number) =>
 
 const MAX_SECONDS = 90;
 
-type Info = { name: string; mobile: string; y: string; m: string; d: string };
+type Info = {
+  name: string;
+  nationalCode: string;
+  mobile: string;
+  y: string;
+  m: string;
+  d: string;
+};
 
 const field =
   "surface h-12 w-full rounded-2xl px-4 text-[13px] font-bold text-ink outline-none transition-colors focus:border-brand/50";
@@ -90,18 +97,19 @@ const Icon = {
       <rect x="1" y="5" width="15" height="14" rx="3" />
     </svg>
   ),
-  check: (
+  clock: (
     <svg
       width="40"
       height="40"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.6"
+      strokeWidth="2.2"
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d="M5 12.5l4.5 4.5L19 7.5" />
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
     </svg>
   ),
   shield: (
@@ -125,16 +133,17 @@ export function EhrazScreen() {
   const router = useRouter();
   const params = useSearchParams();
 
-  // فقط مسیرهای داخلی پذیرفته می‌شود
-  const rawNext = params.get("next") ?? "";
-  const next =
-    rawNext.startsWith("/") && !rawNext.startsWith("//")
-      ? rawNext
+  // صفحه‌ای که کاربر از آن آمده (لیست خدمات)؛ فقط مسیر داخلی پذیرفته می‌شود
+  const rawFrom = params.get("from") ?? "";
+  const backTo =
+    rawFrom.startsWith("/") && !rawFrom.startsWith("//")
+      ? rawFrom
       : "/services";
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [info, setInfo] = useState<Info>({
     name: "",
+    nationalCode: "",
     mobile: "",
     y: "",
     m: "",
@@ -163,12 +172,16 @@ export function EhrazScreen() {
       info.name.trim().split(/\s+/).filter(Boolean).length < 2
         ? "نام و نام خانوادگی را کامل وارد کنید"
         : "",
+    nationalCode: isValidNationalCode(info.nationalCode)
+      ? ""
+      : "کد ملی معتبر نیست",
     mobile: /^09\d{9}$/.test(mobileEn)
       ? ""
       : "شماره موبایل معتبر نیست (مثال: ۰۹۱۲۳۴۵۶۷۸۹)",
     birth: info.y && info.m && info.d ? "" : "تاریخ تولد را کامل انتخاب کنید",
   };
-  const valid = !errors.name && !errors.mobile && !errors.birth;
+  const valid =
+    !errors.name && !errors.nationalCode && !errors.mobile && !errors.birth;
 
   const goStep2 = () => {
     setTouched(true);
@@ -199,9 +212,9 @@ export function EhrazScreen() {
         type: rec.result.blob.type,
       });
 
-      // نام فیلدها باید با VerifyData خودت یکی باشد
       const data = {
         fullName: info.name.trim(),
+        nationalCode: toEnDigits(info.nationalCode).trim(),
         mobile: mobileEn,
         birthDate: `${info.y}/${info.m.padStart(2, "0")}/${info.d.padStart(2, "0")}`,
         video,
@@ -211,9 +224,12 @@ export function EhrazScreen() {
       markVerified();
       rec.close();
       setStep(3);
-    } catch {
+    } catch (e) {
+      console.error("verify submit failed:", e);
       setSubmitError(
-        "ارسال انجام نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.",
+        e instanceof Error && e.message
+          ? e.message
+          : "ارسال انجام نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.",
       );
     } finally {
       setSubmitting(false);
@@ -304,6 +320,26 @@ export function EhrazScreen() {
             </label>
 
             <label className="flex flex-col gap-2">
+              <span className="text-[12px] font-bold">کد ملی</span>
+              <input
+                value={info.nationalCode}
+                onChange={(e) =>
+                  setInfo({ ...info, nationalCode: e.target.value })
+                }
+                placeholder="۰۰۱۲۳۴۵۶۷۸"
+                inputMode="numeric"
+                maxLength={10}
+                dir="ltr"
+                className={`${field} text-right`}
+              />
+              {touched && errors.nationalCode && (
+                <span className="text-[11px] font-semibold text-red-500">
+                  {errors.nationalCode}
+                </span>
+              )}
+            </label>
+
+            <label className="flex flex-col gap-2">
               <span className="text-[12px] font-bold">شماره موبایل</span>
               <input
                 value={info.mobile}
@@ -367,7 +403,6 @@ export function EhrazScreen() {
         )}
 
         {/* ───── مرحله ۲: ویدیو ───── */}
-
         {step === 2 && (
           <div className="flex flex-col gap-4 animate-in fade-in slide-in-from-bottom-2 duration-300">
             <div>
@@ -379,7 +414,7 @@ export function EhrazScreen() {
             </div>
 
             {/* قاب دوربین / پخش */}
-            <div className="relative mx-auto aspect-[3/4] w-full max-w-[340px] overflow-hidden rounded-3xl bg-ink">
+            <div className="relative mx-auto aspect-[3/4] w-full max-w-[340px] overflow-hidden rounded-3xl bg-accent/20">
               {(rec.status === "ready" || rec.status === "recording") && (
                 <video
                   ref={liveRef}
@@ -402,12 +437,12 @@ export function EhrazScreen() {
               {(rec.status === "idle" ||
                 rec.status === "requesting" ||
                 rec.status === "error") && (
-                <div className="flex h-full w-full flex-col items-center justify-center bg-ink px-6 text-center">
-                  <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-white/10 text-white">
+                <div className="flex h-full w-full flex-col items-center justify-center px-6 text-center">
+                  <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-bg">
                     {Icon.camera}
                   </div>
 
-                  <p className="mt-5 text-[14px] font-extrabold text-white">
+                  <p className="mt-5 text-[14px] font-extrabold">
                     {rec.status === "requesting"
                       ? "در حال باز کردن دوربین..."
                       : rec.status === "error"
@@ -415,7 +450,7 @@ export function EhrazScreen() {
                         : "برای شروع، دوربین را باز کنید"}
                   </p>
 
-                  <p className="mt-2 max-w-[230px] text-[11px] leading-6 text-white/50">
+                  <p className="mt-2 max-w-[230px] text-[11px] leading-6">
                     {rec.status === "requesting"
                       ? "لطفاً منتظر بمانید و دسترسی دوربین را تأیید کنید."
                       : rec.status === "error"
@@ -538,24 +573,25 @@ export function EhrazScreen() {
           </div>
         )}
 
-        {/* ───── مرحله ۳: پایان ───── */}
+        {/* ───── مرحله ۳: منتظر تأیید کارشناس ───── */}
         {step === 3 && (
           <div className="flex flex-col items-center gap-4 pt-16 text-center animate-in zoom-in-95 fade-in duration-300">
-            <div className="grid h-20 w-20 place-items-center rounded-full bg-brand/10 text-brand">
-              {Icon.check}
+            <div className="grid h-20 w-20 place-items-center rounded-full bg-amber-500/10 text-amber-500">
+              {Icon.clock}
             </div>
             <h2 className="text-[17px] font-extrabold">
-              مدارک با موفقیت ارسال شد
+              مدارک ارسال شد، منتظر تأیید کارشناس
             </h2>
-            <p className="max-w-[280px] text-[12px] leading-6 text-silver">
-              ویدیوی تو دریافت شد و در حال بررسی است. از همین حالا می‌توانی از
-              خدمات استفاده کنی.
+            <p className="max-w-[290px] text-[12px] leading-6 text-silver">
+              ویدیو و اطلاعات تو دریافت شد و در حال بررسی توسط کارشناس است. بعد
+              از تأیید می‌توانی از خدمات استفاده کنی. تا آن موقع خدمات نیازمند
+              احراز هویت قفل می‌مانند.
             </p>
             <button
-              onClick={() => router.replace(next)}
+              onClick={() => router.replace(backTo)}
               className="mt-4 h-12 w-full rounded-2xl bg-brand text-[14px] font-extrabold text-white transition-transform active:scale-[0.97]"
             >
-              ادامه
+              بازگشت به خدمات
             </button>
           </div>
         )}
