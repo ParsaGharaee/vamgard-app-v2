@@ -88,13 +88,20 @@ export function ProfileSubpage({ section }: { section: string }) {
 
   useEffect(() => {
     setUser(loadSession());
-    setHistoryItems(loadServiceHistory());
-    setTickets(loadTickets());
-    void syncAccountFromGateway().then(() => {
-      setUser(loadSession());
-      setHistoryItems(loadServiceHistory());
-    });
-    const onHist = () => setHistoryItems(loadServiceHistory());
+    const session = loadSession();
+    // Logged-out users must not see leftover local/sample activity.
+    setHistoryItems(session.loggedIn ? loadServiceHistory() : []);
+    setTickets(session.loggedIn ? loadTickets() : []);
+    if (session.loggedIn && session.sessionToken) {
+      void syncAccountFromGateway().then(() => {
+        setUser(loadSession());
+        setHistoryItems(loadServiceHistory());
+      });
+    }
+    const onHist = () => {
+      const s = loadSession();
+      setHistoryItems(s.loggedIn ? loadServiceHistory() : []);
+    };
     window.addEventListener("vamgard-history", onHist);
     return () => window.removeEventListener("vamgard-history", onHist);
   }, []);

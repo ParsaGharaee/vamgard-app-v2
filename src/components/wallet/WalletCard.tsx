@@ -9,7 +9,7 @@ interface WalletCardProps {
   onTransactions?: () => void;
 }
 
-export default function WalletCard({ balance = 2500000 }: WalletCardProps) {
+export default function WalletCard({ balance = 0 }: WalletCardProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [showBalance] = useState(true);
 

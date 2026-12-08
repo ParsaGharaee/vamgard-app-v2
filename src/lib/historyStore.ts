@@ -60,7 +60,9 @@ export function loadServiceHistory(): ServiceHistoryItem[] {
     const raw = localStorage.getItem(SERVICE_HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Never surface local QA / sample rows in the activity feed.
+    return parsed.filter((item) => item && !item.isTest && !String(item.title || "").startsWith("[تست]"));
   } catch {
     return [];
   }

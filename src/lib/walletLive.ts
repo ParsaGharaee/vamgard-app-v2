@@ -116,18 +116,7 @@ export async function syncWalletFromGateway(): Promise<{
   const state: WalletState = {
     balance,
     monthlyChangePct: Number(trend.data.changePercent ?? 0),
-    txs: mappedTxs.length
-      ? mappedTxs
-      : [
-          {
-            id: "empty",
-            title: "هنوز تراکنشی ثبت نشده",
-            amount: 0,
-            at: "—",
-            kind: "credit",
-            icon: "reward",
-          },
-        ],
+    txs: mappedTxs,
     trend: points.length ? points : [{ label: "امروز", balance }],
   };
   saveWallet(state);

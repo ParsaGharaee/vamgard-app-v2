@@ -146,7 +146,6 @@ export const quickActions: QuickAction[] = [
   {
     t: "یادآور اقساط",
     ic: "installment-reminder",
-    badge: 2,
     href: "/reminders",
   },
 ];

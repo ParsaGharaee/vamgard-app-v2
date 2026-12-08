@@ -49,7 +49,8 @@ type InstallmentOccurrence = {
   paid: boolean;
 };
 
-const STORAGE_KEY = "vamgard_installment_plans_v2";
+/** Bump when clearing demo seed so old sample plans are dropped. */
+const STORAGE_KEY = "vamgard_installment_plans_v3";
 
 const COLORS = [
   { hex: "#087bff", name: "آبی" },
@@ -167,33 +168,25 @@ export default function RemindersPage() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        setPlans(JSON.parse(raw));
+        const parsed = JSON.parse(raw);
+        setPlans(Array.isArray(parsed) ? parsed : []);
       } else {
-        const seed: InstallmentPlan[] = [
-          {
-            id: "plan-1",
-            title: "قسط وام بانک ملی",
-            amount: 3_500_000,
-            startJy: todayInfo.jy,
-            startJm: todayInfo.jm,
-            startJd: Math.min(daysInJMonth(todayInfo.jy, todayInfo.jm), todayInfo.jd + 2),
-            totalCount: 12,
-            repeat: "monthly",
-            notifyDaysBefore: 3,
-            color: "#087bff",
-            paidIndices: [],
-          },
-        ];
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
-        setPlans(seed);
+        setPlans([]);
       }
     } catch {
       setPlans([]);
     }
+    // Drop legacy demo seed from older storage key.
+    try {
+      localStorage.removeItem("vamgard_installment_plans_v2");
+      localStorage.removeItem("vamgard_installment_plans_v1");
+    } catch {
+      /* ignore */
+    }
     if (typeof window !== "undefined" && "Notification" in window) {
       setNotifEnabled(Notification.permission === "granted");
     }
-  }, [todayInfo.jd, todayInfo.jm, todayInfo.jy]);
+  }, []);
 
   const persist = (next: InstallmentPlan[]) => {
     setPlans(next);

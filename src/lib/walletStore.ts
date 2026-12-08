@@ -25,26 +25,14 @@ export type WalletState = {
   trend: TrendPoint[];
 };
 
-/** Bump key when default balance / test sandbox changes so stale localStorage is dropped. */
-const WALLET_KEY = isAppTestMode() ? "vamgard_wallet_test_v1" : "vamgard_wallet_mvp_v1";
+/** Bump key when clearing seeded balances so stale localStorage is dropped. */
+const WALLET_KEY = isAppTestMode() ? "vamgard_wallet_test_v2" : "vamgard_wallet_live_v2";
 
-const DEFAULT_WALLET: WalletState = {
-  balance: isAppTestMode() ? APP_TEST_WALLET_BALANCE : 150_000,
+const EMPTY_WALLET: WalletState = {
+  balance: 0,
   monthlyChangePct: 0,
-  txs: isAppTestMode()
-    ? [
-        {
-          id: "tx-test-seed",
-          title: "شارژ تست (حساب نمی‌شود)",
-          amount: APP_TEST_WALLET_BALANCE,
-          at: "تست",
-          kind: "credit",
-          icon: "reward",
-          isTest: true,
-        },
-      ]
-    : [],
-  trend: [{ label: "امروز", balance: isAppTestMode() ? APP_TEST_WALLET_BALANCE : 150_000 }],
+  txs: [],
+  trend: [{ label: "امروز", balance: 0 }],
 };
 
 function nowJalaliLabel() {
@@ -64,16 +52,24 @@ function nowJalaliLabel() {
 }
 
 export function loadWallet(): WalletState {
-  if (typeof window === "undefined") return DEFAULT_WALLET;
+  if (typeof window === "undefined") return EMPTY_WALLET;
   try {
+    // Drop older seeded wallets (150k / test 1M defaults).
+    localStorage.removeItem("vamgard_wallet_mvp_v1");
+    localStorage.removeItem("vamgard_wallet_test_v1");
     const raw = localStorage.getItem(WALLET_KEY);
-    if (!raw) {
-      localStorage.setItem(WALLET_KEY, JSON.stringify(DEFAULT_WALLET));
-      return DEFAULT_WALLET;
-    }
-    return { ...DEFAULT_WALLET, ...JSON.parse(raw) };
+    if (!raw) return EMPTY_WALLET;
+    const parsed = JSON.parse(raw) as WalletState;
+    return {
+      ...EMPTY_WALLET,
+      ...parsed,
+      txs: Array.isArray(parsed.txs) ? parsed.txs.filter((t) => !t?.isTest) : [],
+      trend: Array.isArray(parsed.trend) && parsed.trend.length
+        ? parsed.trend
+        : EMPTY_WALLET.trend,
+    };
   } catch {
-    return DEFAULT_WALLET;
+    return EMPTY_WALLET;
   }
 }
 

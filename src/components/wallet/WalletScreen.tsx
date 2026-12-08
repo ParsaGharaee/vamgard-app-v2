@@ -248,10 +248,7 @@ export function WalletScreen() {
           <p className="text-sm">برای مشاهده موجودی روی کیف پول کلیک کنید</p>
 
           <div className="mb-3 w-full">
-            <WalletCard
-              balance={wallet.balance}
-              monthlyChangePct={wallet.monthlyChangePct}
-            />
+            <WalletCard balance={wallet.balance} />
           </div>
         </div>
 
