@@ -1,6 +1,7 @@
 import { isAppTestMode } from "@/src/lib/appTestMode";
 import { gatewayFetch } from "@/src/lib/gateway/client";
 import { humanizeGatewayError, isSessionError } from "@/src/lib/gatewayErrors";
+import { loadSession } from "@/src/lib/session";
 import {
   MIN_WALLET_CHARGE,
   TrendPoint,
@@ -67,6 +68,16 @@ export async function syncWalletFromGateway(): Promise<{
   minChargeToman: number;
 }> {
   if (isAppTestMode()) {
+    // Even in test mode: no seeded wallet for logged-out users.
+    if (!loadSession().sessionToken) {
+      return {
+        ok: false,
+        state: { balance: 0, monthlyChangePct: 0, txs: [], trend: [{ label: "امروز", balance: 0 }] },
+        error: "برای مشاهده کیف پول وارد شوید.",
+        sessionExpired: true,
+        minChargeToman: MIN_WALLET_CHARGE,
+      };
+    }
     let state = loadWallet();
     if (!state.balance || state.balance < 1) {
       state = resetTestWallet();

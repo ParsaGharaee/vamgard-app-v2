@@ -18,7 +18,6 @@ import { ThemeToggle } from "./ThemeToggle";
 import VamGardLogo from "../brand/VamGardLogo";
 import { Tab } from "@/src/types/navigation";
 import { serviceTopics } from "../services/data";
-import { loans as staticLoans } from "../loans/data";
 import { BANKS, type BankKey } from "@/src/lib/constants/banks";
 import { Bank } from "../ui";
 import { fa } from "@/src/lib/format";
@@ -99,9 +98,9 @@ export function AppHeader({
     (async () => {
       try {
         const items = await fetchAllSiteLoans();
-        if (!cancelled && items.length > 0) setLiveLoans(items);
+        if (!cancelled) setLiveLoans(items);
       } catch {
-        /* keep static fallback */
+        if (!cancelled) setLiveLoans([]);
       }
     })();
     return () => {
@@ -122,8 +121,7 @@ export function AppHeader({
       }))
     );
 
-    const source = liveLoans.length > 0 ? liveLoans : staticLoans;
-    const loanItems: SearchItem[] = source.map((l) => {
+    const loanItems: SearchItem[] = liveLoans.map((l) => {
       const bankName = ("bankName" in l && l.bankName) || BANKS[l.bank]?.n || "بانک";
       return {
         id: `loan-${l.id}`,

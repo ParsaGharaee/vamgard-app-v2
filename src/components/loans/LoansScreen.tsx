@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { LoanCard } from "./LoanCard";
-import { loanCategories, loans as staticLoans, type Loan } from "./data";
+import { loanCategories, type Loan } from "./data";
 import { ScreenProps } from "@/src/types/navigation";
 import { TitleBar } from "../layout/TitleBar";
 import { brandGradient } from "@/src/lib/styles";
@@ -24,17 +24,12 @@ export function LoansScreen({ go }: ScreenProps) {
       try {
         const mapped = await fetchAllSiteLoans();
         if (cancelled) return;
-        if (mapped.length > 0) {
-          setLoans(mapped);
-          setApiNote(null);
-        } else {
-          setLoans(staticLoans);
-          setApiNote("فهرست خالی برگشت — نمایش نسخه آفلاین.");
-        }
+        setLoans(mapped);
+        setApiNote(mapped.length > 0 ? null : "وامی از سایت وام‌گرد دریافت نشد.");
       } catch {
         if (!cancelled) {
-          setLoans(staticLoans);
-          setApiNote("فهرست آفلاین — اتصال به vamgard.org برقرار نشد.");
+          setLoans([]);
+          setApiNote("اتصال به vamgard.org برقرار نشد.");
         }
       } finally {
         if (!cancelled) setLoading(false);

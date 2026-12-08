@@ -2,60 +2,21 @@ import { fa } from "@/src/lib/format";
 import type { Loan } from "../data";
 
 export const money = (n: number) => fa(n.toLocaleString("en-US"));
-const parse = (s: string) => Number(s.replace(/,/g, ""));
+const parse = (s: string) => Number(String(s || "").replace(/,/g, "")) || 0;
 
-const about: Record<string, string> = {
-  شخصی: "این وام برای تأمین هزینه‌های شخصی و ضروری در نظر گرفته شده و بعد از تأیید، مبلغ مستقیم به حساب شما واریز می‌شود.",
-  خودرو:
-    "این وام برای خرید خودرو است و با اقساط بلندمدت، فشار پرداخت ماهانه را کم می‌کند. مبلغ معمولاً به حساب فروشنده پرداخت می‌شود.",
-  مسکن: "وام مسکن برای خرید، ساخت یا تعمیر ملک است و به‌خاطر مبلغ بالا، بررسی مدارک و اعتبار دقیق‌تری دارد.",
-  کالا: "با این وام می‌توانید کالا و لوازم مورد نیازتان را اقساطی بخرید؛ فرایند ثبت‌نام سریع و مدت بازپرداخت کوتاه‌تر است.",
-};
-
+/** Empty shell — no invented conditions/docs/FAQ. Numbers come from the loan card/API only. */
 export function getLoanDetail(l: Loan) {
   const monthly = parse(l.q);
-  const total = monthly * l.n;
+  const principal = Math.max(0, (l.a || 0) * 1_000_000);
+  const total = monthly > 0 && l.n > 0 ? monthly * l.n : 0;
   return {
-    about: about[l.cat] ?? about["شخصی"],
+    about: String(l.shortDescription || "").trim(),
     monthly,
     total,
-    interest: total - l.a * 1_000_000,
-    conditions: [
-      { label: "نرخ سود", value: `٪ ${fa(l.r)} سالانه` },
-      { label: "سقف مبلغ", value: `${fa(l.a)} میلیون تومان` },
-      { label: "مدت بازپرداخت", value: `${fa(l.n)} ماه` },
-      { label: "نوع بازپرداخت", value: "اقساط ماهانه برابر" },
-      { label: "ضامن", value: l.a > 300 ? "نیاز دارد" : "بدون ضامن" },
-    ],
-    docs: [
-      "کارت ملی و شناسنامه",
-      "فیش حقوقی یا گواهی درآمد",
-      "گردش حساب ۶ ماه اخیر",
-      "نتیجه اعتبارسنجی",
-    ],
-    steps: [
-      { t: "اعتبارسنجی", s: "استعلام رتبه اعتباری شما", required: true },
-      { t: "ثبت درخواست", s: "تکمیل اطلاعات و ارسال" },
-      { t: "بررسی بانک", s: "معمولاً ۱ تا ۳ روز کاری" },
-      { t: "دریافت وام", s: "واریز و شروع اقساط" },
-    ],
-    faq: [
-      {
-        q: "چرا قبل از درخواست باید اعتبارسنجی کنم؟",
-        a: "بانک بر اساس رتبه اعتباری و سابقه چک و اقساط شما تصمیم می‌گیرد. اعتبارسنجی چند ثانیه طول می‌کشد و شانس تأیید را نشان می‌دهد.",
-      },
-      {
-        q: "اعتبارسنجی روی رتبه من اثر منفی دارد؟",
-        a: "خیر، استعلام شخصی از طریق وام‌گرد رتبه شما را کاهش نمی‌دهد.",
-      },
-      {
-        q: "اگر رتبه‌ام پایین بود چه کنم؟",
-        a: "می‌توانید با بستن اقساط معوق و تکمیل پرسشنامه مالی رتبه‌ات را بالا ببری و دوباره درخواست بدهی.",
-      },
-      {
-        q: "مبلغ وام کی واریز می‌شود؟",
-        a: "بعد از تأیید نهایی بانک و امضای قرارداد، معمولاً ظرف چند روز کاری.",
-      },
-    ],
+    interest: total > 0 ? Math.max(0, total - principal) : 0,
+    conditions: [] as { label: string; value: string }[],
+    docs: [] as string[],
+    steps: [] as { t: string; s: string; required?: boolean }[],
+    faq: [] as { q: string; a: string }[],
   };
 }

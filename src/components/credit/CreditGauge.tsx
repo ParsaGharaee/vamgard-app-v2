@@ -80,11 +80,11 @@ export function CreditGauge({
   const known = Boolean(filled || typeof resolvedScore === "number");
   const score = resolvedScore ?? 0;
   const gradeLabel = known ? gradeProp || sessionGrade || gradeFromScore(Math.round(score)) : "—";
-  const target = known ? scoreToGaugeRatio(score) : { ratio: 0.5, segIdx: 0 };
+  // Empty gauge stays parked — no fake wandering needle for logged-out users.
+  const target = known ? scoreToGaugeRatio(score) : { ratio: 0, segIdx: 0 };
 
-  // انیمیشن نرم حرکت عقربه
-  const [v, setV] = useState(known ? target.ratio : 0.5);
-  const vr = useRef(known ? target.ratio : 0.5);
+  const [v, setV] = useState(known ? target.ratio : 0);
+  const vr = useRef(known ? target.ratio : 0);
   const raf = useRef(0);
 
   const glide = (to: number, ms: number) => {
@@ -101,21 +101,14 @@ export function CreditGauge({
     raf.current = requestAnimationFrame(step);
   };
 
-  // اگر اعتبارسنجی انجام شده بود: انیمیشن نرم تا زاویه دقیق امتیاز واقعی
-  // اگر هنوز انجام نشده بود: انیمیشن حرکت آرام و رفت‌وبرگشتی عقربه (idle)
   useEffect(() => {
     if (known) {
       glide(target.ratio, 900);
       return () => cancelAnimationFrame(raf.current);
     }
-
-    const wander = () => glide(0.1 + Math.random() * 0.8, 1100 + Math.random() * 600);
-    wander();
-    const timer = setInterval(wander, 1900);
-    return () => {
-      clearInterval(timer);
-      cancelAnimationFrame(raf.current);
-    };
+    vr.current = 0;
+    setV(0);
+    return () => cancelAnimationFrame(raf.current);
   }, [known, target.ratio]);
 
   const tip = gpt(v, GR - 12);

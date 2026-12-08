@@ -330,8 +330,7 @@ function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
   const aboutText =
     stripHtml(shortDesc) ||
     stripHtml(fullHtml).slice(0, 480) ||
-    stripHtml(analysisHtml).slice(0, 480) ||
-    fallback.about;
+    stripHtml(analysisHtml).slice(0, 480);
 
   let parsedReq: any = null;
   const req = raw?.requirements ?? raw?.Requirements;
@@ -366,15 +365,8 @@ function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
   const finalSteps = firstNonEmpty(stepsJson, fromReq.steps, fromFull.steps);
   const faq = toFaq(raw?.faq ?? raw?.Faq);
 
-  // If site had real conditions but no مدارک section, do NOT invent generic docs
-  // and do NOT clone شرایط into مدارک.
-  const docs =
-    finalDocs.length > 0
-      ? finalDocs
-      : finalConditions.length > 0
-        ? []
-        : fallback.docs;
-
+  // Never invent generic docs/FAQ/about — only what the site API actually returned.
+  const docs = finalDocs;
   const maxAmount = Number(raw?.maxAmount ?? raw?.MaxAmount ?? 0);
   const rate = Number(raw?.interestRate ?? raw?.InterestRate ?? 0);
   const months = Math.max(1, Number(raw?.repaymentMonths ?? raw?.RepaymentMonths ?? 12) || 12);
@@ -387,22 +379,18 @@ function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
 
   return {
     ...fallback,
-    about: aboutText || fallback.about,
+    about: aboutText,
     monthly,
     total,
     interest: maxAmount > 0 ? interest : fallback.interest,
     docs,
-    steps: finalSteps.length
-      ? finalSteps.map((s, i) => ({
-          t: i === 0 ? "اعتبارسنجی" : `مرحله ${fa(i + 1)}`,
-          s,
-          required: i === 0,
-        }))
-      : fallback.steps,
-    conditions: finalConditions.length
-      ? finalConditions.map((s, i) => ({ label: `شرط ${fa(i + 1)}`, value: s }))
-      : fallback.conditions,
-    faq: faq.length ? faq : fallback.faq,
+    steps: finalSteps.map((s, i) => ({
+      t: i === 0 ? "اعتبارسنجی" : `مرحله ${fa(i + 1)}`,
+      s,
+      required: i === 0,
+    })),
+    conditions: finalConditions.map((s, i) => ({ label: `شرط ${fa(i + 1)}`, value: s })),
+    faq,
   };
 }
 
@@ -503,19 +491,25 @@ export function LoanDetailScreen({ loanId, fallbackLoan }: { loanId: string; fal
 
         <div ref={gate} className="scroll-mt-24">
           <Section title="مرحله اول: اعتبارسنجی" />
-          <CreditGateCard bankName={BANKS[l.bank].n} verified={verified} onComplete={() => setVerified(true)} />
+          <CreditGateCard bankName={l.bankName || BANKS[l.bank]?.n || "بانک"} verified={verified} />
         </div>
 
         <Section title="شرایط وام" />
         <Card className="mx-4 space-y-3 p-4">
-          {d.conditions.map((c) => (
-            <div key={`${c.label}-${c.value}`} className="flex items-start gap-2.5 text-sm leading-6">
-              <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
-                <Check size={15} />
-              </span>
-              <span className="text-right text-ink">{c.value}</span>
-            </div>
-          ))}
+          {d.conditions.length === 0 ? (
+            <p className="text-right text-sm leading-6 text-silver">
+              شرایط این وام هنوز از سایت بارگذاری نشده است.
+            </p>
+          ) : (
+            d.conditions.map((c) => (
+              <div key={`${c.label}-${c.value}`} className="flex items-start gap-2.5 text-sm leading-6">
+                <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
+                  <Check size={15} />
+                </span>
+                <span className="text-right text-ink">{c.value}</span>
+              </div>
+            ))
+          )}
         </Card>
 
         <Section title="محاسبه‌ی بازپرداخت" />
@@ -545,11 +539,17 @@ export function LoanDetailScreen({ loanId, fallbackLoan }: { loanId: string; fal
 
         <Section title="درباره‌ی این وام" />
         <Card className="mx-4 p-4">
-          <p className="text-right text-sm leading-7 text-silver">{d.about}</p>
+          <p className="text-right text-sm leading-7 text-silver">
+            {d.about || "توضیحی برای این وام از سایت دریافت نشد."}
+          </p>
         </Card>
 
-        <Section title="سوالات متداول" />
-        <LoanFaq items={d.faq} />
+        {d.faq.length > 0 && (
+          <>
+            <Section title="سوالات متداول" />
+            <LoanFaq items={d.faq} />
+          </>
+        )}
       </main>
 
       <div className="fixed max-w-[430px] mx-auto inset-x-0 bottom-0 z-30 border-t border-line/10 bg-bg/90 p-4 backdrop-blur-xl">

@@ -2,7 +2,7 @@
 import { Lock, ShieldCheck } from "lucide-react";
 import { CreditGauge } from "@/src/components/credit/CreditGauge";
 
-export function CreditGateCard({ bankName, verified, onComplete }: { bankName: string; verified: boolean; onComplete: () => void }) {
+export function CreditGateCard({ bankName, verified }: { bankName: string; verified: boolean; onComplete?: () => void }) {
   return (
     <>
       <div className={`mx-4 mb-3 flex items-start gap-3 rounded-2xl border p-3.5 ${verified ? "border-emerald-500/30 bg-emerald-500/10" : "border-amber-500/30 bg-amber-500/10"}`}>
@@ -18,7 +18,8 @@ export function CreditGateCard({ bankName, verified, onComplete }: { bankName: s
           </p>
         </div>
       </div>
-      <CreditGauge onBoost={onComplete} />
+      {/* Gauge reads session score only — empty until a real credit report exists. */}
+      <CreditGauge />
     </>
   );
 }
