@@ -68,9 +68,39 @@ function toFaq(input: unknown): { q: string; a: string }[] {
 
 function cleanListItem(text: string): string {
   return text
-    .replace(/^[\s\u00a0•\-–—*✅❌☑️]+/u, "")
+    .replace(/^[\s\u00a0•\-–—*✅❌☑️✔️➤●]+/u, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Drop CSS/HTML shreds and other non-content rows. */
+function isUsefulItem(text: string): boolean {
+  const s = text.trim();
+  if (s.length < 10 || s.length > 600) return false;
+  if (/^(font|family|line|height|color|max|width|box|sizing|style|section|div|margin|padding|border|background|linear)/i.test(s)) {
+    return false;
+  }
+  if (/[{}<>]|style\s*=|linear-gradient|:root|!important/i.test(s)) return false;
+  if (/#(?:[0-9a-f]{3,8})\b/i.test(s) && /px|em|rem|%/i.test(s)) return false;
+  // Mostly Latin CSS tokens
+  const latin = (s.match(/[A-Za-z]/g) || []).length;
+  const persian = (s.match(/[\u0600-\u06FF]/g) || []).length;
+  if (latin > 12 && persian < 3) return false;
+  return true;
+}
+
+function uniqUseful(items: string[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    const s = cleanListItem(raw);
+    if (!isUsefulItem(s)) continue;
+    const key = s.replace(/\s+/g, " ");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out;
 }
 
 function parseHtmlDocument(html: string): Document | null {
@@ -82,74 +112,154 @@ function parseHtmlDocument(html: string): Document | null {
   }
 }
 
-/** All <li> texts in a chunk of HTML (DOM when possible, regex fallback). */
+function isAfter(a: Node, b: Node): boolean {
+  return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
+type HtmlSectionKind = "docs" | "conditions" | "steps" | "mixed" | "other";
+type HtmlSection = { title: string; kind: HtmlSectionKind; items: string[] };
+
+function classifyHeading(title: string): HtmlSectionKind {
+  const t = title.replace(/\s+/g, " ").trim();
+  if (!t) return "other";
+  const hasDoc = /مدارک|اسناد/.test(t);
+  const hasCond =
+    /شرایط|واجد|نمی\s*توانند|صلاحیت|مخاطب|تضامین|ضمانت|هویت|سیم.?کارت/.test(t) &&
+    !/^مدارک/.test(t);
+  const hasStep = /مراحل|نحوه دریافت|نحوه ثبت|فرایند|فرآیند|ثبت.?نام/.test(t);
+  // "شرایط و مدارک" / "مدارک و شرایط" → wait for specific child headings
+  if (hasDoc && /شرایط/.test(t)) return "mixed";
+  if (hasDoc) return "docs";
+  if (hasCond) return "conditions";
+  if (hasStep) return "steps";
+  return "other";
+}
+
 function extractAllListItems(html: string): string[] {
   if (!html) return [];
   const doc = parseHtmlDocument(html);
   if (doc) {
-    return Array.from(doc.querySelectorAll("ul li, ol li"))
-      .map((x) => cleanListItem(x.textContent || ""))
-      .filter((x) => x.length > 1);
+    return uniqUseful(
+      Array.from(doc.querySelectorAll("ul li, ol li")).map((x) => x.textContent || ""),
+    );
   }
   const items: string[] = [];
   const re = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) {
-    const t = cleanListItem(stripHtml(m[1]));
-    if (t.length > 1) items.push(t);
-  }
-  return items;
+  while ((m = re.exec(html))) items.push(stripHtml(m[1]));
+  return uniqUseful(items);
 }
 
-/**
- * Site loan pages store شرایط/مدارک as rich HTML sections.
- * Find a heading that matches keywords, then take <li> items in that block only.
- */
-function extractItemsFromSectionHtml(html: string, titleKeywords: string[]): string[] {
+/** Split requirements HTML into heading-scoped list sections (not the whole page). */
+function splitHtmlSections(html: string): HtmlSection[] {
   if (!html) return [];
-  const keywordMatch = (s: string) =>
-    titleKeywords.some((k) => s.replace(/\s+/g, " ").includes(k));
-
   const doc = parseHtmlDocument(html);
   if (doc) {
     const headings = Array.from(doc.querySelectorAll("h1,h2,h3,h4"));
-    for (const el of headings) {
-      const t = (el.textContent || "").trim();
-      if (!t || !keywordMatch(t)) continue;
-
-      // Prefer the card/section that wraps this heading (not the whole page).
-      const container =
-        el.closest(".vamgard-section > div, section > div, article > div") ||
-        el.parentElement ||
-        el.closest("section,article,div");
-      if (!container) continue;
-
-      let listNodes = Array.from(container.querySelectorAll("ul li, ol li"));
-      // If heading's own card has no list, try the next sibling block.
-      if (listNodes.length === 0 && el.parentElement?.nextElementSibling) {
-        listNodes = Array.from(
-          el.parentElement.nextElementSibling.querySelectorAll("ul li, ol li"),
-        );
-      }
-      const items = listNodes
-        .map((x) => cleanListItem(x.textContent || ""))
-        .filter((x) => x.length > 1);
-      if (items.length > 0) return Array.from(new Set(items));
+    const allLis = Array.from(doc.querySelectorAll("ul li, ol li"));
+    if (headings.length === 0) {
+      return [
+        {
+          title: "",
+          kind: "other",
+          items: uniqUseful(allLis.map((x) => x.textContent || "")),
+        },
+      ];
     }
-    return [];
+
+    return headings.map((h, i) => {
+      const title = cleanListItem(h.textContent || "");
+      const next = headings[i + 1] || null;
+      const items = uniqUseful(
+        allLis
+          .filter((li) => {
+            if (!isAfter(h, li) && !h.contains(li)) return false;
+            if (next && !isAfter(li, next)) return false;
+            return true;
+          })
+          .map((li) => li.textContent || ""),
+      );
+      return { title, kind: classifyHeading(title), items };
+    });
   }
 
-  // Regex fallback (SSR / no DOM): slice from matching heading to next heading.
-  for (const key of titleKeywords) {
-    const start = html.search(new RegExp(`<h[1-4][^>]*>[^<]*${key}[^<]*</h[1-4]>`, "i"));
-    if (start < 0) continue;
-    const rest = html.slice(start);
-    const next = rest.search(/<h[1-4]\b/i);
-    const chunk = next > 0 ? rest.slice(0, next) : rest.slice(0, 4000);
-    const items = extractAllListItems(chunk);
-    if (items.length) return items;
+  // Regex fallback: cut from each heading to the next.
+  const parts: HtmlSection[] = [];
+  const headingRe = /<h([1-4])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
+  const matches = Array.from(html.matchAll(headingRe));
+  if (matches.length === 0) {
+    return [{ title: "", kind: "other", items: extractAllListItems(html) }];
   }
-  return [];
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    const title = cleanListItem(stripHtml(m[2] || ""));
+    const start = m.index ?? 0;
+    const end = i + 1 < matches.length ? (matches[i + 1].index ?? html.length) : html.length;
+    const chunk = html.slice(start, end);
+    const items: string[] = [];
+    const liRe = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+    let lm: RegExpExecArray | null;
+    while ((lm = liRe.exec(chunk))) items.push(stripHtml(lm[1]));
+    parts.push({ title, kind: classifyHeading(title), items: uniqUseful(items) });
+  }
+  return parts;
+}
+
+function pickSections(
+  sections: HtmlSection[],
+  kind: Exclude<HtmlSectionKind, "mixed" | "other">,
+): string[] {
+  return uniqUseful(sections.filter((s) => s.kind === kind).flatMap((s) => s.items));
+}
+
+/**
+ * Parse site HTML into separate شرایط / مدارک / مراحل lists.
+ * Never reuse the same list for both شرایط and مدارک.
+ */
+function extractLoanRequirementLists(html: string): {
+  conditions: string[];
+  docs: string[];
+  steps: string[];
+} {
+  if (!html) return { conditions: [], docs: [], steps: [] };
+  const sections = splitHtmlSections(html);
+  const docs = pickSections(sections, "docs");
+  const steps = pickSections(sections, "steps");
+  let conditions = pickSections(sections, "conditions");
+
+  // No explicit شرایط heading (e.g. bare <ul>) → use unclassified lists once.
+  if (conditions.length === 0) {
+    const loose = uniqUseful(
+      sections
+        .filter((s) => s.kind === "other" || s.kind === "mixed")
+        .flatMap((s) => s.items),
+    );
+    // Prefer loose items that are not already claimed as docs.
+    const docSet = new Set(docs);
+    conditions = loose.filter((x) => !docSet.has(x));
+    if (conditions.length === 0 && docs.length === 0) {
+      conditions = extractAllListItems(html);
+    }
+  }
+
+  // If a parser glitch made docs identical to conditions, keep شرایط only.
+  if (
+    docs.length > 0 &&
+    conditions.length > 0 &&
+    docs.length === conditions.length &&
+    docs.every((d, i) => d === conditions[i])
+  ) {
+    return { conditions, docs: [], steps };
+  }
+
+  // Remove overlap: an item shown under مدارک should not also fill شرایط.
+  if (docs.length && conditions.length) {
+    const docSet = new Set(docs);
+    const filtered = conditions.filter((c) => !docSet.has(c));
+    if (filtered.length) conditions = filtered;
+  }
+
+  return { conditions, docs, steps };
 }
 
 function normalizeLoanFromApi(raw: any, current: Loan): Loan {
@@ -242,38 +352,32 @@ function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
   const stepsJson = toRows(parsedReq?.steps);
   const conditionsJson = toRows(parsedReq?.conditions);
 
-  const DOC_KEYS = ["مدارک", "مدارک لازم", "مدارک و", "اسناد", "الزامات ضمانت"];
-  const COND_KEYS = ["شرایط", "شرایط لازم", "شرایط اصلی", "شرایط ویژه", "واجد شرایط", "نمی‌توانند"];
-  const STEP_KEYS = ["مراحل", "نحوه دریافت", "نحوه ثبت", "فرایند", "فرآیند", "ثبت‌نام"];
+  // Primary source = requirements HTML; fullDescription only as secondary for missing side.
+  const fromReq = extractLoanRequirementLists(reqHtml);
+  const fromFull = extractLoanRequirementLists(fullHtml);
 
-  const htmlDocs = firstNonEmpty(
-    extractItemsFromSectionHtml(reqHtml, DOC_KEYS),
-    extractItemsFromSectionHtml(fullHtml, DOC_KEYS),
-    extractItemsFromSectionHtml(analysisHtml, DOC_KEYS),
+  const finalConditions = firstNonEmpty(
+    conditionsJson,
+    fromReq.conditions,
+    fromFull.conditions,
   );
-  const htmlConditions = firstNonEmpty(
-    extractItemsFromSectionHtml(reqHtml, COND_KEYS),
-    extractItemsFromSectionHtml(fullHtml, COND_KEYS),
-    extractItemsFromSectionHtml(analysisHtml, COND_KEYS),
-    // Last resort: every <li> in requirements (site content is usually conditions-first).
-    extractAllListItems(reqHtml),
-  );
-  const htmlSteps = firstNonEmpty(
-    extractItemsFromSectionHtml(reqHtml, STEP_KEYS),
-    extractItemsFromSectionHtml(fullHtml, STEP_KEYS),
-    extractItemsFromSectionHtml(analysisHtml, STEP_KEYS),
-  );
-
-  // Never fall back to shredding the HTML string into CSS tokens.
-  const finalDocs = firstNonEmpty(docsJson, htmlDocs);
-  const finalConditions = firstNonEmpty(conditionsJson, htmlConditions);
-  const finalSteps = firstNonEmpty(stepsJson, htmlSteps);
+  const finalDocs = firstNonEmpty(docsJson, fromReq.docs, fromFull.docs);
+  const finalSteps = firstNonEmpty(stepsJson, fromReq.steps, fromFull.steps);
   const faq = toFaq(raw?.faq ?? raw?.Faq);
+
+  // If site had real conditions but no مدارک section, do NOT invent generic docs
+  // and do NOT clone شرایط into مدارک.
+  const docs =
+    finalDocs.length > 0
+      ? finalDocs
+      : finalConditions.length > 0
+        ? []
+        : fallback.docs;
 
   return {
     ...fallback,
     about: aboutText || fallback.about,
-    docs: finalDocs.length ? finalDocs : fallback.docs,
+    docs,
     steps: finalSteps.length
       ? finalSteps.map((s, i) => ({
           t: i === 0 ? "اعتبارسنجی" : `مرحله ${fa(i + 1)}`,
@@ -409,14 +513,20 @@ export function LoanDetailScreen({ loanId, fallbackLoan }: { loanId: string; fal
 
         <Section title="مدارک لازم" />
         <Card className="mx-4 space-y-3 p-4">
-          {d.docs.map((doc) => (
-            <div key={doc} className="flex items-start gap-2.5 text-sm leading-6">
-              <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
-                <FileText size={15} />
-              </span>
-              <span className="text-right text-ink">{doc}</span>
-            </div>
-          ))}
+          {d.docs.length === 0 ? (
+            <p className="text-right text-sm leading-6 text-silver">
+              در صفحه این وام بخش جداگانه‌ای برای مدارک نیامده؛ جزئیات در «شرایط وام» آمده است.
+            </p>
+          ) : (
+            d.docs.map((doc) => (
+              <div key={doc} className="flex items-start gap-2.5 text-sm leading-6">
+                <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
+                  <FileText size={15} />
+                </span>
+                <span className="text-right text-ink">{doc}</span>
+              </div>
+            ))
+          )}
         </Card>
 
         <Section title="درباره‌ی این وام" />
