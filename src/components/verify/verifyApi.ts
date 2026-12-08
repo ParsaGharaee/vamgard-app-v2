@@ -159,6 +159,8 @@ const LEGACY_KEY = "verify:done"; // سازگاری با نسخه‌ی قبلی
  */
 export function getVerifyStatus(): VerifyStatus {
   try {
+    // اینو گزاشتم که تست کنیم ...
+    // اگر روی 1 بزاری انگار کارشناس مدارک رو تایید کرده
     const VarmazoperTest = "0";
     if (VarmazoperTest === "1") return "approved";
 
