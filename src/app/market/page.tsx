@@ -78,13 +78,14 @@ export default function MarketPage() {
   };
 
   return (
-    <div className="app-bg relative mx-auto flex h-screen max-w-[430px] flex-col overflow-hidden text-ink sm:shadow-[0_0_60px_rgba(8,123,255,.25)]">
+    <div className="app-bg relative mx-auto flex h-screen max-w-[430px] flex-col overflow-hidden text-[#18222D] sm:shadow-[0_0_60px_rgba(8,123,255,.25)]">
       <ServiceHeader title="بازار ارز، طلا و سکه" />
 
       <div className="px-4 pt-3 space-y-2.5">
         <div className="flex items-center justify-between text-[11px] text-silver">
           <span>
-            آخرین بروزرسانی: <strong className="text-ink">{formatTime(data.updatedAt)}</strong>
+            آخرین بروزرسانی:{" "}
+            <strong className="text-ink">{formatTime(data.updatedAt)}</strong>
             {source === "live" ? (
               <span className="mr-2 text-emerald-500">· از وام‌گرد</span>
             ) : null}
