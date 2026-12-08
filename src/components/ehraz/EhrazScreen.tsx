@@ -138,7 +138,7 @@ export function EhrazScreen() {
   const backTo =
     rawFrom.startsWith("/") && !rawFrom.startsWith("//")
       ? rawFrom
-      : "/services";
+      : "/?tab=services";
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [info, setInfo] = useState<Info>({
