@@ -14,10 +14,7 @@ import { CreditGateCard } from "./CreditGateCard";
 import { LoanFaq } from "./LoanFaq";
 import { getLoanDetail, money } from "./detail-data";
 
-type LoanDetailData = ReturnType<typeof getLoanDetail> & {
-  /** Sanitized fullDescription HTML from vamgard.org when available */
-  aboutHtml?: string;
-};
+type LoanDetailData = ReturnType<typeof getLoanDetail>;
 
 const API_ROOT = (process.env.NEXT_PUBLIC_VAMGARD_API || "https://vamgard.org").replace(/\/$/, "");
 
@@ -325,74 +322,16 @@ function firstNonEmpty(...lists: string[][]): string[] {
   return [];
 }
 
-/** Keep site article markup safe for in-app rendering (no scripts/handlers/inline CSS noise). */
-function sanitizeLoanHtml(html: string): string {
-  if (!html || !looksLikeHtml(html)) return "";
-  const doc = parseHtmlDocument(html);
-  if (!doc) {
-    return html
-      .replace(/<script[\s\S]*?<\/script>/gi, "")
-      .replace(/<style[\s\S]*?<\/style>/gi, "")
-      .replace(/\son\w+="[^"]*"/gi, "")
-      .replace(/\son\w+='[^']*'/gi, "");
-  }
-
-  doc.querySelectorAll("script,style,iframe,object,embed,form,input,button,svg").forEach((el) => el.remove());
-  doc.querySelectorAll("*").forEach((el) => {
-    for (const attr of Array.from(el.attributes)) {
-      const name = attr.name.toLowerCase();
-      if (name.startsWith("on") || name === "style" || name === "class" || name.startsWith("data-")) {
-        el.removeAttribute(attr.name);
-      }
-    }
-    if (el.tagName === "A") {
-      const href = el.getAttribute("href") || "";
-      if (href.startsWith("/")) el.setAttribute("href", `${API_ROOT}${href}`);
-      el.setAttribute("target", "_blank");
-      el.setAttribute("rel", "noopener noreferrer");
-    }
-    if (el.tagName === "IMG") {
-      const src = el.getAttribute("src") || "";
-      if (src.startsWith("/")) el.setAttribute("src", `${API_ROOT}${src}`);
-    }
-  });
-  return (doc.body?.innerHTML || "").trim();
-}
-
-/** Plain intro for fallback / preview: shortDescription, else first solid paragraphs of the article. */
-function buildAboutPlain(shortDesc: string, fullHtml: string, analysisHtml: string, fallback: string): string {
-  const short = stripHtml(shortDesc);
-  const doc = parseHtmlDocument(fullHtml);
-  if (doc) {
-    const chunks: string[] = [];
-    for (const el of Array.from(doc.querySelectorAll("p, li"))) {
-      const t = cleanListItem(el.textContent || "");
-      if (!isUsefulItem(t) || t.length < 40) continue;
-      chunks.push(t);
-      if (chunks.join(" ").length > 900) break;
-    }
-    if (chunks.length) {
-      // Prefer short blurb first when it adds a clean summary, then article paras.
-      if (short && !chunks[0].includes(short.slice(0, 40))) {
-        return [short, ...chunks].join("\n\n");
-      }
-      return chunks.join("\n\n");
-    }
-  }
-  const fullPlain = stripHtml(fullHtml);
-  if (fullPlain.length > 80) return fullPlain;
-  if (short) return short;
-  const analysisPlain = stripHtml(analysisHtml);
-  if (analysisPlain.length > 80) return analysisPlain;
-  return fallback;
-}
-
 function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
   const fullHtml = String(raw?.fullDescription ?? raw?.FullDescription ?? "");
   const analysisHtml = String(raw?.analysisContent ?? raw?.AnalysisContent ?? "");
   const shortDesc = String(raw?.shortDescription ?? raw?.ShortDescription ?? "");
-  const aboutHtml = sanitizeLoanHtml(fullHtml) || sanitizeLoanHtml(analysisHtml) || undefined;
-  const aboutText = buildAboutPlain(shortDesc, fullHtml, analysisHtml, fallback.about);
+  // Keep the short site blurb — full article HTML is too heavy for this card.
+  const aboutText =
+    stripHtml(shortDesc) ||
+    stripHtml(fullHtml).slice(0, 480) ||
+    stripHtml(analysisHtml).slice(0, 480) ||
+    fallback.about;
 
   let parsedReq: any = null;
   const req = raw?.requirements ?? raw?.Requirements;
@@ -449,7 +388,6 @@ function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
   return {
     ...fallback,
     about: aboutText || fallback.about,
-    aboutHtml,
     monthly,
     total,
     interest: maxAmount > 0 ? interest : fallback.interest,
@@ -607,18 +545,7 @@ export function LoanDetailScreen({ loanId, fallbackLoan }: { loanId: string; fal
 
         <Section title="درباره‌ی این وام" />
         <Card className="mx-4 p-4">
-          {d.aboutHtml ? (
-            <div
-              className="loan-about text-right text-sm leading-7 text-silver [&_a]:font-bold [&_a]:text-brand [&_h1]:mb-2 [&_h1]:mt-3 [&_h1]:text-base [&_h1]:font-extrabold [&_h1]:text-ink [&_h2]:mb-2 [&_h2]:mt-3 [&_h2]:text-base [&_h2]:font-extrabold [&_h2]:text-ink [&_h3]:mb-2 [&_h3]:mt-3 [&_h3]:text-sm [&_h3]:font-extrabold [&_h3]:text-ink [&_h4]:mb-2 [&_h4]:mt-3 [&_h4]:text-sm [&_h4]:font-bold [&_h4]:text-ink [&_li]:mb-1.5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pr-5 [&_p]:mb-3 [&_strong]:text-ink [&_b]:text-ink [&_table]:my-3 [&_table]:w-full [&_table]:text-[12px] [&_td]:border [&_td]:border-line/15 [&_td]:p-2 [&_th]:border [&_th]:border-line/15 [&_th]:bg-tile/40 [&_th]:p-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pr-5"
-              dangerouslySetInnerHTML={{ __html: d.aboutHtml }}
-            />
-          ) : (
-            d.about.split(/\n\n+/).map((para) => (
-              <p key={para.slice(0, 24)} className="mb-3 text-right text-sm leading-7 text-silver last:mb-0">
-                {para}
-              </p>
-            ))
-          )}
+          <p className="text-right text-sm leading-7 text-silver">{d.about}</p>
         </Card>
 
         <Section title="سوالات متداول" />
