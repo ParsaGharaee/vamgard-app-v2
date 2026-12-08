@@ -19,16 +19,41 @@ type LoanDetailData = ReturnType<typeof getLoanDetail>;
 const API_ROOT = (process.env.NEXT_PUBLIC_VAMGARD_API || "https://vamgard.org").replace(/\/$/, "");
 
 function stripHtml(s: string): string {
-  return s.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return s
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{2,}/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
 }
 
+function looksLikeHtml(input: unknown): boolean {
+  if (typeof input !== "string") return false;
+  return /<\/?[a-z][\s\S]*>/i.test(input.trim());
+}
+
+/** Plain-text rows only — never shred HTML/CSS into fake list items. */
 function toRows(input: unknown): string[] {
   if (!input) return [];
-  if (Array.isArray(input)) return input.map((x) => String(x).trim()).filter(Boolean);
+  if (Array.isArray(input)) {
+    return input
+      .map((x) => stripHtml(String(x)))
+      .map((x) => x.trim())
+      .filter((x) => x.length > 1);
+  }
+  if (looksLikeHtml(input)) return [];
   return String(input)
-    .split(/\r?\n|•|-|،|;|,/)
+    .split(/\r?\n|•|؛/)
     .map((x) => x.trim())
-    .filter(Boolean);
+    .filter((x) => x.length > 1 && !/^[-–,،;]+$/.test(x));
 }
 
 function toFaq(input: unknown): { q: string; a: string }[] {
@@ -36,31 +61,93 @@ function toFaq(input: unknown): { q: string; a: string }[] {
   return input
     .map((x: any) => ({
       q: String(x?.q ?? x?.question ?? x?.title ?? "").trim(),
-      a: String(x?.a ?? x?.answer ?? x?.content ?? "").trim(),
+      a: stripHtml(String(x?.a ?? x?.answer ?? x?.content ?? "")).trim(),
     }))
     .filter((x) => x.q && x.a);
 }
 
-function extractItemsFromSectionHtml(html: string, titleKeywords: string[]): string[] {
-  if (!html || typeof window === "undefined") return [];
-  try {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const headings = Array.from(doc.querySelectorAll("h1,h2,h3,h4,strong,b,p,div,span"));
-    const keywordMatch = (s: string) => titleKeywords.some((k) => s.includes(k));
+function cleanListItem(text: string): string {
+  return text
+    .replace(/^[\s\u00a0•\-–—*✅❌☑️]+/u, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
+function parseHtmlDocument(html: string): Document | null {
+  if (!html || typeof window === "undefined") return null;
+  try {
+    return new DOMParser().parseFromString(html, "text/html");
+  } catch {
+    return null;
+  }
+}
+
+/** All <li> texts in a chunk of HTML (DOM when possible, regex fallback). */
+function extractAllListItems(html: string): string[] {
+  if (!html) return [];
+  const doc = parseHtmlDocument(html);
+  if (doc) {
+    return Array.from(doc.querySelectorAll("ul li, ol li"))
+      .map((x) => cleanListItem(x.textContent || ""))
+      .filter((x) => x.length > 1);
+  }
+  const items: string[] = [];
+  const re = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) {
+    const t = cleanListItem(stripHtml(m[1]));
+    if (t.length > 1) items.push(t);
+  }
+  return items;
+}
+
+/**
+ * Site loan pages store شرایط/مدارک as rich HTML sections.
+ * Find a heading that matches keywords, then take <li> items in that block only.
+ */
+function extractItemsFromSectionHtml(html: string, titleKeywords: string[]): string[] {
+  if (!html) return [];
+  const keywordMatch = (s: string) =>
+    titleKeywords.some((k) => s.replace(/\s+/g, " ").includes(k));
+
+  const doc = parseHtmlDocument(html);
+  if (doc) {
+    const headings = Array.from(doc.querySelectorAll("h1,h2,h3,h4"));
     for (const el of headings) {
       const t = (el.textContent || "").trim();
       if (!t || !keywordMatch(t)) continue;
 
-      const container = el.closest("section,article,div") || el.parentElement;
-      const listNodes = Array.from((container || doc).querySelectorAll("ul li, ol li"));
-      if (listNodes.length > 0) {
-        const items = listNodes.map((x) => (x.textContent || "").trim()).filter(Boolean);
-        if (items.length > 0) return items;
+      // Prefer the card/section that wraps this heading (not the whole page).
+      const container =
+        el.closest(".vamgard-section > div, section > div, article > div") ||
+        el.parentElement ||
+        el.closest("section,article,div");
+      if (!container) continue;
+
+      let listNodes = Array.from(container.querySelectorAll("ul li, ol li"));
+      // If heading's own card has no list, try the next sibling block.
+      if (listNodes.length === 0 && el.parentElement?.nextElementSibling) {
+        listNodes = Array.from(
+          el.parentElement.nextElementSibling.querySelectorAll("ul li, ol li"),
+        );
       }
+      const items = listNodes
+        .map((x) => cleanListItem(x.textContent || ""))
+        .filter((x) => x.length > 1);
+      if (items.length > 0) return Array.from(new Set(items));
     }
-  } catch {
     return [];
+  }
+
+  // Regex fallback (SSR / no DOM): slice from matching heading to next heading.
+  for (const key of titleKeywords) {
+    const start = html.search(new RegExp(`<h[1-4][^>]*>[^<]*${key}[^<]*</h[1-4]>`, "i"));
+    if (start < 0) continue;
+    const rest = html.slice(start);
+    const next = rest.search(/<h[1-4]\b/i);
+    const chunk = next > 0 ? rest.slice(0, next) : rest.slice(0, 4000);
+    const items = extractAllListItems(chunk);
+    if (items.length) return items;
   }
   return [];
 }
@@ -118,21 +205,26 @@ function normalizeLoanFromApi(raw: any, current: Loan): Loan {
   };
 }
 
+function firstNonEmpty(...lists: string[][]): string[] {
+  for (const list of lists) {
+    if (list.length > 0) return list;
+  }
+  return [];
+}
+
 function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
   const fullHtml = String(raw?.fullDescription ?? raw?.FullDescription ?? "");
   const analysisHtml = String(raw?.analysisContent ?? raw?.AnalysisContent ?? "");
-  const aboutText = stripHtml(
-    String(
-      fullHtml ||
-        raw?.shortDescription ||
-        raw?.ShortDescription ||
-        analysisHtml ||
-        fallback.about,
-    ),
-  );
+  const shortDesc = String(raw?.shortDescription ?? raw?.ShortDescription ?? "");
+  const aboutText =
+    stripHtml(shortDesc) ||
+    stripHtml(fullHtml).slice(0, 480) ||
+    stripHtml(analysisHtml).slice(0, 480) ||
+    fallback.about;
 
   let parsedReq: any = null;
   const req = raw?.requirements ?? raw?.Requirements;
+  const reqHtml = typeof req === "string" && looksLikeHtml(req) ? req : "";
   if (typeof req === "string") {
     const t = req.trim();
     if (t.startsWith("{") || t.startsWith("[")) {
@@ -142,26 +234,40 @@ function detailFromApi(raw: any, fallback: LoanDetailData): LoanDetailData {
         parsedReq = null;
       }
     }
+  } else if (req && typeof req === "object") {
+    parsedReq = req;
   }
 
-  const reqRows = toRows(req);
-  const docs = toRows(parsedReq?.docs ?? parsedReq?.documents);
-  const stepsRows = toRows(parsedReq?.steps);
-  const conditionsRows = toRows(parsedReq?.conditions);
+  const docsJson = toRows(parsedReq?.docs ?? parsedReq?.documents);
+  const stepsJson = toRows(parsedReq?.steps);
+  const conditionsJson = toRows(parsedReq?.conditions);
 
-  const htmlDocs =
-    extractItemsFromSectionHtml(fullHtml, ["مدارک", "مدارک لازم"]) ||
-    extractItemsFromSectionHtml(analysisHtml, ["مدارک", "مدارک لازم"]);
-  const htmlConditions =
-    extractItemsFromSectionHtml(fullHtml, ["شرایط", "شرایط لازم"]) ||
-    extractItemsFromSectionHtml(analysisHtml, ["شرایط", "شرایط لازم"]);
-  const htmlSteps =
-    extractItemsFromSectionHtml(fullHtml, ["مراحل", "نحوه دریافت", "فرایند", "فرآیند"]) ||
-    extractItemsFromSectionHtml(analysisHtml, ["مراحل", "نحوه دریافت", "فرایند", "فرآیند"]);
+  const DOC_KEYS = ["مدارک", "مدارک لازم", "مدارک و", "اسناد", "الزامات ضمانت"];
+  const COND_KEYS = ["شرایط", "شرایط لازم", "شرایط اصلی", "شرایط ویژه", "واجد شرایط", "نمی‌توانند"];
+  const STEP_KEYS = ["مراحل", "نحوه دریافت", "نحوه ثبت", "فرایند", "فرآیند", "ثبت‌نام"];
 
-  const finalDocs = docs.length ? docs : htmlDocs.length ? htmlDocs : reqRows;
-  const finalConditions = conditionsRows.length ? conditionsRows : htmlConditions.length ? htmlConditions : reqRows;
-  const finalSteps = stepsRows.length ? stepsRows : htmlSteps.length ? htmlSteps : [];
+  const htmlDocs = firstNonEmpty(
+    extractItemsFromSectionHtml(reqHtml, DOC_KEYS),
+    extractItemsFromSectionHtml(fullHtml, DOC_KEYS),
+    extractItemsFromSectionHtml(analysisHtml, DOC_KEYS),
+  );
+  const htmlConditions = firstNonEmpty(
+    extractItemsFromSectionHtml(reqHtml, COND_KEYS),
+    extractItemsFromSectionHtml(fullHtml, COND_KEYS),
+    extractItemsFromSectionHtml(analysisHtml, COND_KEYS),
+    // Last resort: every <li> in requirements (site content is usually conditions-first).
+    extractAllListItems(reqHtml),
+  );
+  const htmlSteps = firstNonEmpty(
+    extractItemsFromSectionHtml(reqHtml, STEP_KEYS),
+    extractItemsFromSectionHtml(fullHtml, STEP_KEYS),
+    extractItemsFromSectionHtml(analysisHtml, STEP_KEYS),
+  );
+
+  // Never fall back to shredding the HTML string into CSS tokens.
+  const finalDocs = firstNonEmpty(docsJson, htmlDocs);
+  const finalConditions = firstNonEmpty(conditionsJson, htmlConditions);
+  const finalSteps = firstNonEmpty(stepsJson, htmlSteps);
   const faq = toFaq(raw?.faq ?? raw?.Faq);
 
   return {
@@ -283,8 +389,15 @@ export function LoanDetailScreen({ loanId, fallbackLoan }: { loanId: string; fal
         </div>
 
         <Section title="شرایط وام" />
-        <Card className="mx-4 px-4">
-          {d.conditions.map((c) => <InfoRow key={c.label} label={c.label} value={c.value} />)}
+        <Card className="mx-4 space-y-3 p-4">
+          {d.conditions.map((c) => (
+            <div key={`${c.label}-${c.value}`} className="flex items-start gap-2.5 text-sm leading-6">
+              <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
+                <Check size={15} />
+              </span>
+              <span className="text-right text-ink">{c.value}</span>
+            </div>
+          ))}
         </Card>
 
         <Section title="محاسبه‌ی بازپرداخت" />
@@ -297,9 +410,11 @@ export function LoanDetailScreen({ loanId, fallbackLoan }: { loanId: string; fal
         <Section title="مدارک لازم" />
         <Card className="mx-4 space-y-3 p-4">
           {d.docs.map((doc) => (
-            <div key={doc} className="flex items-center gap-2.5 text-sm">
-              <span className="grid h-7 w-7 place-items-center rounded-lg bg-brand/10 text-brand"><FileText size={15} /></span>
-              {doc}
+            <div key={doc} className="flex items-start gap-2.5 text-sm leading-6">
+              <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">
+                <FileText size={15} />
+              </span>
+              <span className="text-right text-ink">{doc}</span>
             </div>
           ))}
         </Card>
