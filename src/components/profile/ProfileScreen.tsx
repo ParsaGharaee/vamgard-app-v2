@@ -56,6 +56,8 @@ export function ProfileScreen({ go, active = true }: ScreenProps) {
   const hasCreditScore = Boolean(
     user.loggedIn && typeof user.creditScore === "number",
   );
+  // سطح مالی = رتبه اعتباری (A1/B2/…) مثل صفحه اصلی؛ درصد فقط کمکی کنار آن
+  const financialGrade = hasCreditScore ? user.creditGrade || null : null;
   const level = hasCreditScore
     ? Math.round(((user.creditScore ?? 0) / 900) * 100)
     : null;
@@ -193,9 +195,13 @@ export function ProfileScreen({ go, active = true }: ScreenProps) {
               <>
                 <div className="mt-2 flex items-baseline gap-1.5">
                   <span className="text-4xl font-black tracking-tight">
-                    {fa(level)}
+                    {financialGrade || fa(level)}
                   </span>
-                  <span className="text-xs text-white/70">از {fa(100)}</span>
+                  <span className="text-xs text-white/70">
+                    {financialGrade
+                      ? `امتیاز ${fa(user.creditScore ?? 0)}`
+                      : `از ${fa(100)}`}
+                  </span>
                 </div>
 
                 <div className="mt-3 h-1.5 w-36 max-w-full overflow-hidden rounded-full bg-white/20">

@@ -130,6 +130,7 @@ export async function syncWalletFromGateway(): Promise<{
 /** Start Zibal top-up; in test mode just credits local sandbox wallet. */
 export async function startWalletCharge(
   amountToman: number,
+  options?: { returnUrl?: string },
 ): Promise<{ ok: boolean; paymentUrl?: string; error?: string; sessionExpired?: boolean }> {
   if (isAppTestMode()) {
     const local = chargeWallet(amountToman, "شارژ تست");
@@ -139,7 +140,13 @@ export async function startWalletCharge(
 
   const res = await gatewayFetch<{ paymentUrl?: string }>("me/wallet/charge", {
     method: "POST",
-    json: { amountToman, amount: amountToman },
+    json: {
+      amountToman,
+      amount: amountToman,
+      // After Zibal, redirect back into the app wallet instead of the website dashboard.
+      returnUrl: options?.returnUrl,
+      appReturnUrl: options?.returnUrl,
+    },
   });
   if (!res.ok || !res.data.paymentUrl) {
     return {

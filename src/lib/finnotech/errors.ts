@@ -31,16 +31,49 @@ const MESSAGE_PATTERNS: Array<{ pattern: RegExp; message: string }> = [
     pattern: /invalid\s+mobile|mobile\s+is\s+invalid/i,
     message: "شماره موبایل نامعتبر است.",
   },
-  {
-    pattern: /invalid\s+nid|nid\s+is\s+invalid|invalid\s+national/i,
-    message: "کد ملی نامعتبر است.",
-  },
 ];
 
-function translateKnownMessage(message?: string): string | null {
+/** OAuth client-credential failures often say "invalid nid" for the *company* NID — not the user's. */
+const OAUTH_NID_PATTERN =
+  /invalid\s+nid|nid\s+is\s+invalid|invalid\s+national|client.?credential|oauth|grant_type|unauthorized.?client/i;
+
+const PERSON_NID_PATTERN =
+  /invalid\s+nid|nid\s+is\s+invalid|invalid\s+national/i;
+
+function looksLikeOauthTokenError(message?: string, raw?: unknown): boolean {
+  const blob = [
+    message || "",
+    typeof raw === "string" ? raw : "",
+    typeof raw === "object" && raw ? JSON.stringify(raw) : "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  return (
+    blob.includes("oauth") ||
+    blob.includes("client_credentials") ||
+    blob.includes("grant_type") ||
+    blob.includes("unauthorized_client") ||
+    blob.includes("/dev/v2/oauth2/token") ||
+    blob.includes("access_token")
+  );
+}
+
+function translateKnownMessage(
+  message?: string,
+  options?: { raw?: unknown },
+): string | null {
   if (!message) return null;
   for (const entry of MESSAGE_PATTERNS) {
     if (entry.pattern.test(message)) return entry.message;
+  }
+  if (PERSON_NID_PATTERN.test(message)) {
+    if (looksLikeOauthTokenError(message, options?.raw) || OAUTH_NID_PATTERN.test(message)) {
+      // Prefer config wording when Finnotech rejects the company NID used for tokens.
+      if (looksLikeOauthTokenError(message, options?.raw)) {
+        return "پیکربندی فینوتک (کد ملی شرکت / کلاینت) نامعتبر است؛ این خطا مربوط به کد ملی کاربر نیست.";
+      }
+    }
+    return "کد ملی واردشده نامعتبر است.";
   }
   return null;
 }
@@ -51,7 +84,7 @@ export function mapFinnotechError(input: {
   message?: string;
   raw?: unknown;
 }): string {
-  const known = translateKnownMessage(input.message);
+  const known = translateKnownMessage(input.message, { raw: input.raw });
   if (known) return known;
 
   if (input.message && /[\u0600-\u06FF]/.test(input.message)) return input.message;
@@ -61,7 +94,7 @@ export function mapFinnotechError(input: {
 
   if (typeof input.raw === "object" && input.raw && "error" in input.raw) {
     const err = (input.raw as { error?: { message?: string } }).error;
-    const fromRaw = translateKnownMessage(err?.message);
+    const fromRaw = translateKnownMessage(err?.message, { raw: input.raw });
     if (fromRaw) return fromRaw;
     if (err?.message && /[\u0600-\u06FF]/.test(err.message)) return err.message;
     if (err?.message) return err.message;

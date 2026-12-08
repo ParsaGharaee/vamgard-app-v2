@@ -89,11 +89,22 @@ export function PayOrWalletModal({ open, onClose, amountToman, serviceTitle, onP
         onPaid();
         return;
       }
-      const charge = await startWalletCharge(Math.max(amountToman, MIN_WALLET_CHARGE));
+      const returnUrl =
+        typeof window !== "undefined" ? `${window.location.origin}/wallet` : undefined;
+      const charge = await startWalletCharge(Math.max(amountToman, MIN_WALLET_CHARGE), {
+        returnUrl,
+      });
       setLoading(false);
-      if (!charge.ok || !charge.paymentUrl) {
+      if (!charge.ok) {
         setError(charge.error || "خطا در اتصال به درگاه.");
         if (charge.sessionExpired) setLoginOpen(true);
+        return;
+      }
+      if (!charge.paymentUrl) {
+        setBalance(loadWallet().balance);
+        setBalanceLive(true);
+        onClose();
+        onPaid();
         return;
       }
       window.location.href = charge.paymentUrl;
@@ -106,9 +117,11 @@ export function PayOrWalletModal({ open, onClose, amountToman, serviceTitle, onP
       return;
     }
 
-    const charge = await startWalletCharge(chargeNum);
+    const returnUrl =
+      typeof window !== "undefined" ? `${window.location.origin}/wallet` : undefined;
+    const charge = await startWalletCharge(chargeNum, { returnUrl });
     setLoading(false);
-    if (testMode) {
+    if (testMode || !charge.paymentUrl) {
       if (!charge.ok) {
         setError(charge.error || "شارژ تست ناموفق بود.");
         return;

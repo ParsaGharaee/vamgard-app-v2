@@ -168,6 +168,39 @@ export function WalletScreen() {
     return unsub;
   }, []);
 
+  // After Zibal callback lands on /wallet?pay=… or /profile/wallet?pay=…
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const pay = (params.get("pay") || "").toLowerCase();
+    if (!pay) return;
+
+    const message =
+      pay === "success"
+        ? "شارژ با موفقیت انجام شد."
+        : pay === "pending" || pay === "return"
+          ? "پرداخت ثبت شد؛ در حال به‌روزرسانی موجودی..."
+          : "پرداخت ناموفق بود یا لغو شد.";
+
+    setNote(message);
+    void (async () => {
+      if (loadSession().sessionToken) {
+        setSyncing(true);
+        const res = await syncWalletFromGateway();
+        setSyncing(false);
+        if (res.ok) {
+          setWallet(res.state);
+          if (pay === "success" || pay === "pending" || pay === "return") {
+            setNote("موجودی کیف پول به‌روز شد.");
+          }
+        }
+      }
+      // Drop pay= from the URL so refresh doesn't re-toast.
+      const clean = window.location.pathname || "/wallet";
+      window.history.replaceState({}, "", clean);
+    })();
+  }, []);
+
   const chargeNum = useMemo(
     () => Number(chargeAmount.replace(/\D/g, "")) || 0,
     [chargeAmount],
@@ -182,10 +215,22 @@ export function WalletScreen() {
     }
     setCharging(true);
     setNote(null);
-    const res = await startWalletCharge(chargeNum);
+    const returnUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/wallet`
+        : undefined;
+    const res = await startWalletCharge(chargeNum, { returnUrl });
     setCharging(false);
-    if (!res.ok || !res.paymentUrl) {
+    if (!res.ok) {
       setNote(res.error || "خطا در اتصال به درگاه پرداخت");
+      return;
+    }
+    // Test/sandbox mode credits locally and has no payment gateway URL.
+    if (!res.paymentUrl) {
+      setChargeOpen(false);
+      const synced = await syncWalletFromGateway();
+      if (synced.ok) setWallet(synced.state);
+      setNote("شارژ با موفقیت انجام شد.");
       return;
     }
     setChargeOpen(false);

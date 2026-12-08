@@ -24,6 +24,11 @@ export function humanizeGatewayError(
   if (code === "insufficient_balance") return "موجودی کیف پول کافی نیست.";
   if (code === "amount_too_low") return message || "مبلغ شارژ کمتر از حداقل مجاز است.";
   if (code === "amount_invalid") return "مبلغ نامعتبر است.";
+  if (code === "national_code_invalid" || code === "invalid_nid") {
+    return message && /[\u0600-\u06FF]/.test(message)
+      ? message
+      : "کد ملی باید ۱۰ رقم معتبر باشد.";
+  }
   if (message && !/^[a-z0-9_]+$/i.test(message)) return message;
   if (error && !/^[a-z0-9_]+$/i.test(error)) return error;
   return message || error || "خطایی رخ داد. دوباره تلاش کنید.";
